@@ -185,21 +185,29 @@ function nico(ctx) {
   const el = frame(ctx, url);
   let loaded = false, playing = false, seeking = false, started = false;
   let seconds = 0, duration = 0, seek = null;
-  const read = () => ({playing, seconds});
+  let pauseAt = null, settle, waitForStart = false;
+  const read = () => ({playing, seconds, ...(waitForStart ? {deferred:true} : {})});
   function send(eventName, data) {
     el.contentWindow?.postMessage({sourceConnectorType: 1, eventName, playerId, data}, NICO);
   }
   function position(time) {
     if (Math.abs(time - seconds) > 0.35) send('seek', {time: Math.round(time * 1000)});
   }
+  ctx.signal.addEventListener('abort', () => clearTimeout(settle));
   function write(goal) {
     const inFlight = seek;
     seek = null;
+    clearTimeout(settle);
+    pauseAt = null;
+    waitForStart = !started && !goal.playing && goal.seconds > 0.35;
     if (goal.playing && !playing) {
       seek = goal;
       send('play');
+    } else if (!goal.playing && (playing || inFlight)) {
+      // A seek sent in the same turn may cancel the pause in the live embed.
+      pauseAt = goal.seconds;
+      send('pause');
     } else {
-      if (!goal.playing && (playing || inFlight)) send('pause');
       position(goal.seconds);
     }
   }
@@ -209,6 +217,8 @@ function nico(ctx) {
     const {eventName, data, sourceConnectorType} = e.data;
     if (sourceConnectorType != null && sourceConnectorType !== 0) return;
     if (eventName === 'error' || eventName === 'player-error:video:play') {
+      clearTimeout(settle);
+      pauseAt = null;
       seek = null;
       playing = false;
       ctx.block(eventName === 'error' ? UNAVAILABLE : TAP);
@@ -226,6 +236,7 @@ function nico(ctx) {
       if (Number.isFinite(data.duration) && data.duration > 0) duration ||= data.duration / 1000;
       if (!Number.isFinite(data.currentTime)) return;
       seconds = Math.max(0, data.currentTime / 1000);
+      if (seconds > 0) waitForStart = false;
       if (!seeking && !seek && (started || seconds > 0)) ctx.change(read());
     }
     if (eventName !== 'statusChange' && eventName !== 'playerStatusChange') return;
@@ -237,11 +248,18 @@ function nico(ctx) {
     } else if (data.playerStatus === 2 || data.playerStatus === 3) {
       playing = data.playerStatus === 2;
       if (playing) {
+        clearTimeout(settle);
+        waitForStart = false;
         started = true;
         if (seek) {
           position(elapsed(seek));
           seek = null;
         }
+      } else if (pauseAt !== null) {
+        const target = pauseAt;
+        pauseAt = null;
+        // Let the player report its final time before deciding to seek.
+        settle = setTimeout(() => { if (!playing && !seeking) position(target); }, 180);
       } else if (seek) {
         // Some browsers reject the first play with only a paused transition.
         if (!started) {

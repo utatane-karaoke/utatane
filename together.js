@@ -11,6 +11,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
   let track = null, mark = null, lastSeq = 0, lastPulse = 0, lastInput = 0;
   let offset = 0, measurements = [], asked = new Set(), forceUntil = 0, blocked = false;
   let lastClock = -Infinity, seen = -Infinity, lastApply = -Infinity;
+  let pauseRetries = 0;
   const hostTime = () => now() + offset;
   function clock() {
     if (host) return;
@@ -52,6 +53,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
     if (!force && actual && actual.playing === target.playing &&
       Math.abs(actual.seconds-target.seconds) < (target.playing ? 0.72 : 0.18)) return;
     lastApply = now();
+    pauseRetries = !target.playing && track.provider==='nico' ? 3 : 0;
     player.apply(target);
   }
   function set(value,origin,transit=0) {
@@ -72,6 +74,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
       return;
     }
     blocked = false;
+    pauseRetries = 0;
     lastInput = now();
     set(value,id);
     if (host) {lastSeq++;publish();}
@@ -114,6 +117,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
     track=embedded(item) ? item : null;
     mark=null;lastSeq=0;lastPulse=lastInput=0;forceUntil=0;
     seen=lastApply=-Infinity;blocked=false;
+    pauseRetries=0;
     if (track && !host && now()-lastClock>8000) clock();
   }
   function resync() {
@@ -135,6 +139,16 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
     const time = now();
     if (!host && time-lastClock>30000) clock();
     if (!track || !mark) return;
+    // A missed pause otherwise waits for the next 20s heartbeat. Retry only
+    // the local iframe, and never publish this correction as a singer action.
+    if (!mark.playing && !blocked && pauseRetries && time-lastApply>=1200) {
+      const real = player.snapshot();
+      if (real && !real.deferred && (real.playing || Math.abs(real.seconds-mark.seconds)>0.4)) {
+        lastApply=time;
+        pauseRetries--;
+        player.apply(current());
+      } else pauseRetries=0;
+    }
     if (host) {
       if (audience() && time-lastPulse >= (mark.playing ? 4500 : 20000)) {
         const real = player.snapshot();

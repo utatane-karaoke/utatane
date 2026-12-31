@@ -1,10 +1,10 @@
 import {connectRoom} from './connections.js?v=5';
 import {newRelayToken} from './relay.js?v=5';
-import {together} from './together.js?v=6';
+import {together} from './together.js?v=7';
 import {checkPlayer} from './check.js?v=5';
 import {badge} from './badge.js?v=5';
 import {createFiles} from './files.js';
-import {createPlayer} from './player.js?v=6';
+import {createPlayer} from './player.js?v=7';
 import {setupPicker} from './picker.js?v=5';
 import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js?v=5';
 
@@ -222,6 +222,7 @@ function displayTime(s) {
   if (!s.active || !embedded(s.queue[0])) return;
   const {local,target,blocked,age} = s.timeline.read();
   const text = blocked ? '再生を確認' : !local || local.buffering ? '読み込み中' :
+    local.deferred && target && !target.playing ? '再生時に同期' :
     !target ? '再生待ち' : (!s.host && target.playing && age>12500) ? '更新待ち' :
     local.playing!==target.playing || Math.abs(local.seconds-target.seconds)>1 ? '位置を調整中' :
     target.playing ? '再生中' : '一時停止';
