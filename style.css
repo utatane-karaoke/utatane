@@ -134,7 +134,7 @@ dialog .x{position:absolute;right:14px;top:14px}
  .door{width:100%;max-width:455px;padding:20px 22px;box-shadow:5px 5px 0 var(--ink);border-radius:21px}
  h1{font-size:clamp(30px,8vw,39px)}
  .hero p{font-size:14px;margin:7px 0 9px}
- .art{max-width:260px;max-height:20svh;width:auto;max-width:min(280px,90vw)}
+ .art{max-height:20svh;width:auto;max-width:min(280px,90vw)}
  #doorForm label{margin:12px 0 4px;font-size:14px}
  #doorTip{margin-top:12px}
  .door .switch button{min-height:38px}
@@ -186,3 +186,9 @@ dialog .x{position:absolute;right:14px;top:14px}
  .ident{font-size:16px}
  .queue li{gap:6px}
 }
+
+#doorForm #relayLabel{font:700 13px/1.6 var(--bold);gap:8px;margin:14px 0 0}
+#doorForm #relayLabel small{font-size:12px}
+#relayHint{background:#fff3c8;border-radius:10px;padding:9px 12px}
+#doorForm #enter{margin-top:18px}
+@media(max-width:380px){#doorForm #relayLabel small{font-size:10px}#doorForm #relayLabel{gap:4px;font-size:12px}}

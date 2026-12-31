@@ -1,7 +1,7 @@
 import {openRoom} from './room.js?v=2';
 import {createFiles} from './files.js';
 import {createPlayer} from './player.js';
-import {setupPicker} from './picker.js';
+import {setupPicker} from './picker.js?v=3';
 import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js';
 
 const $ = id => document.getElementById(id);
@@ -37,6 +37,22 @@ function confirmAction(title,message,label,accept) {
   dialog.showModal();
 }
 
+function relayToken() {
+  const value = new URLSearchParams(location.hash.slice(1)).get('relay');
+  return /^[0-9a-f]{64}$/.test(value || '') ? value : '';
+}
+function roomHash(s) {
+  return '#room=' + s.code + (s.token ? '&relay=' + s.token : '');
+}
+function relayUI() {
+  const invitedLite = !hosting && !!relayToken();
+  $('code').readOnly = invitedLite;
+  show($('relayLabel'),hosting);
+  show($('relayHint'),hosting ? $('lite').checked : invitedLite);
+  if(invitedLite) $('doorTip').textContent = '予約専用モードの招待を受けています';
+}
+$('lite').onchange = relayUI;
+
 function mode(host) {
   if (session) return;
   if (hosting !== host) {
@@ -53,6 +69,7 @@ function mode(host) {
   $('codeHint').textContent = host ? '好きなIDに変更できます' : 'ホストから届いたID';
   $('doorTip').textContent = host ? '作成後に招待リンクをコピーできます' : '部屋IDは大文字・小文字を区別しません';
   if (!host && onlineOnly) $('doorTip').textContent = 'タブ間接続を使わず、WebRTCで接続します';
+  relayUI();
   say('doorError','');
   busy(false);
 }
@@ -78,6 +95,10 @@ function leave(reason = '') {
   $('pass').value = '';
   busy(false);
   if (!reason) history.replaceState(null,'',location.pathname + location.search);
+  if (!s.host && !s.token && reason.includes('接続できません')) {
+    reason += ' つながらない場合は、ホストに「予約専用モード」での作成をお願いしてください。';
+  }
+  relayUI();
   say('doorError',reason);
   document.title = homeTitle;
   window.scrollTo(0,0);
@@ -91,7 +112,8 @@ function connected(s, status, detail) {
     busy(false);
     $('pass').value = '';
     document.title = s.code + ' | うたたね';
-    history.replaceState(null,'','#room=' + s.code);
+    history.replaceState(null,'',roomHash(s));
+    picker.setLite(!!s.token);
     show($('home'),false); show($('foot'),false);
     show($('room'),true); show($('leave'),true);
     $('roomCode').textContent = s.code;
@@ -104,10 +126,10 @@ function connected(s, status, detail) {
   }
   $('status').className = status;
   $('status').textContent = status === 'local' ? 'タブ間接続' : s.host ? 'ホスト' : '接続済み';
-  say('notice',status === 'local' ? detail : '');
+  say('notice',s.token ? '予約専用モード　招待リンクで参加できます。曲は各自で公式サイトから再生してください。' : status === 'local' ? detail : '');
 }
 
-function start(event) {
+async function start(event) {
   event.preventDefault();
   if (session) return;
   const name = clean($('nickname').value,16);
@@ -121,7 +143,14 @@ function start(event) {
   const s = session = {name, code, host:hosting, queue:[], members:new Map(), pending:new Map(),
     active:false, current:null, position:null, loaded:''};
   try {
-    s.room = openRoom({host:s.host,code,password,name,onlineOnly,
+    let open = openRoom;
+    if (s.host ? $('lite').checked : !!relayToken()) {
+      const {openRelay, newRelayToken} = await import('./relay.js');
+      s.token = s.host ? await newRelayToken() : relayToken();
+      if (s !== session) return;
+      open = openRelay;
+    }
+    s.room = open({host:s.host,code,password,name,onlineOnly,token:s.token,
       onStatus:(status,detail)=>connected(s,status,detail),
       onPeer:(id,who,joined)=>{
         if (session !== s || !s.host) return;
@@ -177,6 +206,7 @@ function publish(s) {
 
 function receive(s,from,msg) {
   if (!msg || typeof msg !== 'object' || (s.host && !s.members.has(from))) return;
+  if (s.token && (['file','play','sync'].includes(msg.t) || msg.provider === 'file')) return;
   if (msg.t === 'file') return s.files.receive(from,msg);
   if (msg.t === 'play') return play(s,from,msg);
   if (s.host) {
@@ -192,7 +222,7 @@ function receive(s,from,msg) {
     }
   } else if (msg.t === 'state') {
     const state = readState(msg);
-    if (!state || !state.members.has(s.id)) return;
+    if (!state || !state.members.has(s.id) || (s.token && state.queue.some(item=>item.provider==='file'))) return;
     clearTimeout(s.deadline);
     const newTrack = s.current !== (state.queue[0]?.uid ?? null);
     s.queue = state.queue;
@@ -231,6 +261,7 @@ function action(data) {command(data).catch(e=>toast(e.message));}
 async function reserve({title,url,file}) {
   const s = session, key = uid();
   if (s.queue.length >= 30) throw Error('予約が上限の30曲に達しました。');
+  if (s.token && file) throw Error('この部屋ではファイルを共有できません。');
   const data = {action:'add',uid:key,title,url};
   if (file) {
     if (!s.files.keep(key,file)) throw Error('このファイルを読み込めません。');
@@ -261,7 +292,7 @@ function render(s) {
   $('count').textContent = s.members.size + '人';
   $('names').replaceChildren(...[...s.members].map(([id,who])=>node('li',who+
     (id === 'host' ? '　ホスト' : '')+(id === s.id ? '（あなた）' : ''))));
-  const can = canControl(first,s.id), external = first && !embedded(first);
+  const can = canControl(first,s.id), external = first && (s.token || !embedded(first));
   $('source').textContent = first ? providers[first.provider] : '選曲待ち';
   $('trackTitle').textContent = first?.title ?? '';
   $('singer').textContent = first ? '予約　'+first.name+(first.owner === s.id ? '（あなた）':'') : '';
@@ -270,7 +301,7 @@ function render(s) {
   if (first?.url) $('official').href = first.url;
   else $('official').removeAttribute('href');
   show($('next'),can);
-  show($('sync'),embedded(first) && !s.host);
+  show($('sync'),!s.token && embedded(first) && !s.host);
   $('playerHelp').textContent = !first ? '歌声はDiscordで。ホストはこのタブを開いたままにしてください。' :
     external ? '再生が終わったら、ホストか予約者が「次の曲へ」を押してください。' :
     (can ? 'プレーヤーの操作を参加者に共有します。' : 'ホストと予約者の操作に合わせて再生します。') +
@@ -300,7 +331,7 @@ function render(s) {
 
 function media(s) {
   const first = s.queue[0], file = first?.provider === 'file' && s.files.get(first.uid);
-  const playable = embedded(first) && (!file || file.url);
+  const playable = !s.token && embedded(first) && (!file || file.url);
   show($('media'),playable); show($('cover'),!playable);
   show($('retry'),file?.error);
   if (playable) {
@@ -317,8 +348,8 @@ function media(s) {
     file.error || '受信が終わるとプレーヤーが表示されます' : '「公式で開く」から各自で再生してください';
 }
 
-$('make').onclick = ()=>mode(true);
-$('joinRoom').onclick = ()=>mode(false);
+$('make').onclick = ()=>{if(!hosting) mode(true);};
+$('joinRoom').onclick = ()=>{if(hosting) mode(false);};
 $('random').onclick = ()=>{ $('code').value = created = makeCode(); say('doorError',''); };
 $('doorForm').onsubmit = start;
 $('guide').onclick = ()=>$('how').showModal();
@@ -328,7 +359,7 @@ $('leave').onclick = ()=>confirmAction(session.host?'部屋を閉じますか？
   session.host?'全員が退出し、予約リストが消えます。':'未転送のファイル予約は取り消されます。',
   session.host?'部屋を閉じる':'退出する',()=>leave());
 $('invite').onclick = async ()=>{
-  const text = location.origin+location.pathname+'#room='+session.code;
+  const text = location.origin+location.pathname+roomHash(session);
   try {await navigator.clipboard.writeText(text);toast('招待リンクをコピーしました。合言葉は別に伝えてください。');}
   catch { $('share').value = text; $('copy').showModal(); $('share').select(); }
 };

@@ -41,6 +41,7 @@ export function setupPicker(reserve) {
   const url = $('url'), urlTitle = $('urlTitle'), info = $('linkInfo');
   const fileInput = $('fileInput'), fileTitle = $('fileTitle');
   const settings = $('settings'), keyForm = $('keyForm'), apiKey = $('apiKey');
+  let lite = false;
   let key = '', search, lookup, timer, autoTitle = '', request;
   const busy = new Set();
 
@@ -147,7 +148,7 @@ export function setupPicker(reserve) {
         return;
       }
       status.textContent = sites[provider] + '　' + rows.length + '件'
-        + (provider === 'apple' ? ' ・ 公式サイトで再生' : ' ・ 埋め込み再生');
+        + (lite || provider === 'apple' ? ' ・ 公式サイトで再生' : ' ・ 埋め込み再生');
       section.append(...rows.map(result));
     } catch (e) {
       if (signal.aborted) return;
@@ -214,7 +215,7 @@ export function setupPicker(reserve) {
       info.textContent = 'YouTube・ニコニコ動画・Spotify・Apple Music・SoundCloud・Vimeoの共有URLに対応しています。';
       return;
     }
-    info.textContent = sites[link.provider] + (['youtube', 'nico'].includes(link.provider)
+    info.textContent = sites[link.provider] + (!lite && ['youtube', 'nico'].includes(link.provider)
       ? ' ・ 対応動画をここで再生します。' : ' ・ 公式サイトで開きます。');
     if (!urlTitle.value.trim()) timer = setTimeout(() => titleFor(link), 300);
   }
@@ -259,5 +260,10 @@ export function setupPicker(reserve) {
     update();
   }
   reset();
-  return {reset};
+  function setLite(value) {
+    lite = value;
+    tabs.find(tab=>tab.dataset.panel === 'fileForm').hidden = lite;
+    inspect();
+  }
+  return {reset, setLite};
 }
