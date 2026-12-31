@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="style.css?v=3">
 <script defer src="vendor/peerjs.min.js"></script>
 <script defer src="vendor/paho-mqtt-min.js"></script>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -56,7 +56,7 @@
       <label for="pass">合言葉 <small id="passHint">任意</small></label>
       <input type="password" id="pass" placeholder="必要な場合のみ入力" autocomplete="new-password" maxlength="64">
       <label id="relayLabel" class="check"><input id="lite" type="checkbox">予約専用モード <small>直接つながらないとき</small></label>
-      <p class="hint" id="relayHint" hidden>招待リンクで参加する部屋です。予約情報を暗号化してEclipseの公開テストサーバーで中継します。個人情報は入力しないでください。再生は各自で行い、ファイル共有は使えません。</p>
+      <p class="hint" id="relayHint" hidden>招待リンクで参加する部屋です。予約情報を暗号化してEMQXの公開テストサーバーで中継します。個人情報は入力しないでください。再生は各自で行い、ファイル共有は使えません。</p>
       <p id="doorError" class="warning" role="alert" hidden></p>
       <button type="submit" class="primary wide" id="enter" disabled><span>部屋をつくる</span><svg><use href="#arrow"/></svg></button>
       <p class="hint" id="doorTip">作成後に招待リンクをコピーできます</p>
@@ -129,7 +129,7 @@
   <h3>2　みんなで曲を予約</h3><p>招待された人はリンクか部屋IDで参加。「曲を探す」で曲名を検索するか、「URL」に共有リンクを貼ります。「ファイル」から自分の伴奏も選べます。</p>
   <h3>3　歌声はDiscordで</h3><p>いつもの通話につなぎ、イヤホンを使ってください。このサイトはマイクも画面共有も使いません。ホストとその曲の予約者が再生や曲送りを操作できます。再生が始まらない端末では各自で再生を押してください。</p>
   <p>YouTubeとニコニコ動画は埋め込み対応の動画のみ。広告・端末・通信環境でずれが生じます。ニコニコ動画の同期は試験対応です。他のサービスは各自の公式ページで再生します。</p>
-  <h3>離れた友達が入れないとき</h3><p>ホストが「予約専用モード」にチェックを入れて新しく部屋を作り、その招待リンクを共有します。予約情報を暗号化してEclipseの公開テストサーバーで中継するため、端末同士で直接通信できない場合にも使えます。招待リンクには鍵が含まれます。知り合いだけに渡してください。部屋IDだけでは入れません。</p>
+  <h3>離れた友達が入れないとき</h3><p>ホストが「予約専用モード」にチェックを入れて新しく部屋を作り、その招待リンクを共有します。予約情報を暗号化してEMQXの公開テストサーバーで中継するため、端末同士で直接通信できない場合にも使えます。招待リンクには鍵が含まれます。知り合いだけに渡してください。部屋IDだけでは入れません。</p>
   <p>このモードでは曲を各自で公式サイトから再生します。音源ファイルや再生位置の共有はできません。通信量の上限や一時的な切断で更新が止まることがあります。</p>
   <h3>部屋を使う前に</h3><p>ホストがタブを閉じると部屋と予約は消えます。参加中はスリープを避けてください。端末同士の直接通信で相手にIPアドレスが分かる場合があります。信頼できる人だけを招待し、他で使っているパスワードは入力しないでください。</p>
   <p>フォントにGoogle Fonts、接続にPeerJSの仲介サービス、検索や曲名取得、埋め込みに各配信サービスを利用します。ファイルは部屋の参加者に直接送られます。許可を得た素材だけを共有してください。</p>

@@ -1,4 +1,4 @@
-import {openChannel} from './broker.js';
+import {openChannel} from './broker.js?v=4';
 
 // Explicit opt-in, invite-only URL queue. No media or playback ticks.
 // All application content (including names, signatures and public keys)

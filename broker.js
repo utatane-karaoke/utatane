@@ -1,6 +1,6 @@
 // Ephemeral, non-commercial test mode, used only when a host opts in.
 // Only opaque topics and encrypted text frames reach the public MQTT sandbox.
-const endpoint = 'wss://mqtt.eclipseprojects.io:443/mqtt';
+const endpoint = 'wss://broker.emqx.io:8084/mqtt';
 const unavailable = '予約専用の中継に接続できません。通常の部屋を使うか、少し待ってからお試しください。';
 const MAX = 80 * 1024;
 
@@ -19,10 +19,10 @@ export function openChannel(topic, {onOpen,onText,onError}) {
     closed = true;
     stop();
   }
-  function fail() {
+  function fail(result) {
     if (closed) return;
     close();
-    onError(unavailable);
+    onError(unavailable + (Number.isInteger(result?.errorCode) ? "（通信コード " + result.errorCode + "）" : ""));
   }
   function post(text) {
     if (closed || !ready || typeof text !== 'string' || text.length > MAX) throw Error(unavailable);

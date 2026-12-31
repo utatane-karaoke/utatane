@@ -145,7 +145,7 @@ async function start(event) {
   try {
     let open = openRoom;
     if (s.host ? $('lite').checked : !!relayToken()) {
-      const {openRelay, newRelayToken} = await import('./relay.js');
+      const {openRelay, newRelayToken} = await import('./relay.js?v=4');
       s.token = s.host ? await newRelayToken() : relayToken();
       if (s !== session) return;
       open = openRelay;
