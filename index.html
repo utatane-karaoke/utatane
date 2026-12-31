@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="style.css?v=5">
 <script defer src="vendor/peerjs.min.js"></script>
 <script defer src="vendor/paho-mqtt-min.js"></script>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -90,6 +90,7 @@
       <button id="sync" hidden class="mono"><svg><use href="#icon-sync"/></svg><span id="syncText">位置を合わせる</span></button>
       <button id="next" hidden class="primary">次の曲へ<svg><use href="#icon-next"/></svg></button></div>
       <p class="hint" id="playerHelp"></p>
+      <button type="button" class="text" id="reloadPlayer" hidden>この端末の動画だけ再読み込み</button>
     </section>
     <div class="right">
     <section class="card picker">

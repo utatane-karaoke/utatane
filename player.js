@@ -73,13 +73,27 @@ async function youtube(ctx) {
   const yt = await getYouTube(ctx.signal);
   if (ctx.signal.aborted) return;
 
-  let cue = 0, running = false, seek = null, deferred = null, timer;
+  let cue = 0, running = false, seek = null, deferred = null, timer, loadingTimer, stalled = false;
+  function buffering(active) {
+    if (!active) {
+      clearTimeout(loadingTimer);
+      loadingTimer = undefined;
+      if (stalled) ctx.notice('');
+      stalled = false;
+    } else if (loadingTimer === undefined) {
+      loadingTimer = setTimeout(()=>{
+        stalled = true;
+        ctx.notice('動画の読み込みに時間がかかっています。下の「この端末の動画だけ再読み込み」をお試しください。');
+      }, 15000);
+    }
+  }
   const player = new yt.Player(el, { events: {
     onReady({target}) {
       if (ctx.signal.aborted || timer != null) return;
       function read() {
         const code = target.getPlayerState();
         return {playing: code === 1 || (code === 3 && running),
+          ...(code === 3 ? {buffering:true} : {}),
           seconds: code === 5 || code === -1 ? cue : target.getCurrentTime() || 0};
       }
       function write(goal) {
@@ -124,6 +138,7 @@ async function youtube(ctx) {
     },
     onStateChange({data, target}) {
       if (ctx.signal.aborted) return;
+      buffering(data === 3);
       if (data === 5) running = false;
       if (data === 0) {
         running = false;
@@ -145,14 +160,16 @@ async function youtube(ctx) {
       }
       ctx.change({playing: running, seconds: target.getCurrentTime() || 0});
     },
-    onAutoplayBlocked() { seek = deferred = null; ctx.block(TAP); },
+    onAutoplayBlocked() { buffering(false); seek = deferred = null; ctx.block(TAP); },
     onError({data}) {
+      buffering(false);
       seek = deferred = null;
       ctx.block(data === 153 ? 'YouTube が掲載元を確認できません。HTTPS の公開ページから開き直してください。' : UNAVAILABLE);
     }
   }});
   const dispose = () => {
     clearInterval(timer);
+    clearTimeout(loadingTimer);
     player.destroy();
   };
   if (ctx.signal.aborted) dispose();

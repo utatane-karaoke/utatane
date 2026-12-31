@@ -1,10 +1,10 @@
 import {connectRoom} from './connections.js?v=5';
 import {newRelayToken} from './relay.js?v=5';
-import {together} from './together.js?v=5';
+import {together} from './together.js?v=6';
 import {checkPlayer} from './check.js?v=5';
 import {badge} from './badge.js?v=5';
 import {createFiles} from './files.js';
-import {createPlayer} from './player.js?v=5';
+import {createPlayer} from './player.js?v=6';
 import {setupPicker} from './picker.js?v=5';
 import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js?v=5';
 
@@ -221,7 +221,7 @@ function formatTime(seconds) {
 function displayTime(s) {
   if (!s.active || !embedded(s.queue[0])) return;
   const {local,target,blocked,age} = s.timeline.read();
-  const text = !local ? '読み込み中' : blocked ? '再生を確認' :
+  const text = blocked ? '再生を確認' : !local || local.buffering ? '読み込み中' :
     !target ? '再生待ち' : (!s.host && target.playing && age>12500) ? '更新待ち' :
     local.playing!==target.playing || Math.abs(local.seconds-target.seconds)>1 ? '位置を調整中' :
     target.playing ? '再生中' : '一時停止';
@@ -310,6 +310,10 @@ function control(symbol,title,fn,disabled=false) {
   return b;
 }
 
+function describe(song) {
+  return providers[song.provider]+' の「'+song.title+'」';
+}
+
 function render(s) {
   const first = s.queue[0], key = first?.uid ?? null;
   if (s.current !== key) {
@@ -337,6 +341,7 @@ function render(s) {
   show($('sync'),embedded(first));
   $('syncText').textContent=s.host?'全員に位置を送る':'位置を合わせる';
   show($('syncPanel'),embedded(first));
+  show($('reloadPlayer'),['youtube','nico'].includes(first?.provider));
   show($('trySync'),!first && s.host);
   show($('controls'),!!first);
   $('playerHelp').textContent = !first ? '歌声はDiscordで。ホストはこのタブを開いたままにしてください。' :
@@ -359,11 +364,11 @@ function render(s) {
     body.append(node('strong',song.title),meta);
     buttons.className = 'row';
     if (s.host) for (const delta of [-1,1]) {
-      buttons.append(control(delta < 0 ? 'up':'down', song.title+(delta < 0 ? 'を上へ':'を下へ'),
+      buttons.append(control(delta < 0 ? 'up':'down', describe(song)+(delta < 0 ? 'を上へ':'を下へ'),
         ()=>action({action:'move',uid:song.uid,delta}), delta < 0 ? !index : index === s.queue.length-2));
     }
-    if (canControl(song,s.id)) buttons.append(control('close',song.title+'の予約を取り消す',()=>{
-      confirmAction('予約を取り消しますか？',song.title,'取り消す',()=>action({action:'remove',uid:song.uid}));
+    if (canControl(song,s.id)) buttons.append(control('close',describe(song)+'の予約を取り消す',()=>{
+      confirmAction('予約を取り消しますか？',describe(song)+'（'+song.name+'）','取り消す',()=>action({action:'remove',uid:song.uid}));
     }));
     row.append(node('span',String(index+1).padStart(2,'0')),body,buttons);
     rows.push(row);
@@ -416,9 +421,20 @@ document.addEventListener('visibilitychange',()=>{
   if (!document.hidden && session?.active) session.timeline.resume();
 });
 $('retry').onclick = ()=>session.files.retry(session.current);
+$('reloadPlayer').onclick = ()=>{
+  const s = session;
+  if (!s || !['youtube','nico'].includes(s.queue[0]?.provider)) return;
+  // Keep the room timeline intact while rebuilding only this browser's iframe.
+  s.player.destroy();
+  s.loaded = '';
+  say('mediaWarning','');
+  s.timeline.retryLocal();
+  media(s);
+  displayTime(s);
+};
 $('next').onclick = ()=>{
   const current = session.queue[0];
-  if(current) confirmAction('この曲を終了しますか？',current.title,'次の曲へ',()=>action({action:'skip',uid:current.uid}));
+  if(current) confirmAction('この曲を終了しますか？',describe(current),'次の曲へ',()=>action({action:'skip',uid:current.uid}));
 };
 window.addEventListener('hashchange',()=>{
   if(session || !validCode(inviteCode())) return;

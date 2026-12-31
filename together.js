@@ -138,7 +138,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
     if (host) {
       if (audience() && time-lastPulse >= (mark.playing ? 4500 : 20000)) {
         const real = player.snapshot();
-        if (!blocked && validPosition(real) && real.playing===mark.playing && time-lastInput>1800) {
+        if (!blocked && !real?.buffering && validPosition(real) && real.playing===mark.playing && time-lastInput>1800) {
           // Rebase on the host, including after buffering.
           set(real,mark.origin);
         }
@@ -153,6 +153,7 @@ export function together({id, send, player, audience, now=timestamp, update=()=>
     return {target:current(),local:player.snapshot(),blocked,age:now()-seen};
   }
   return {clock,select,local,receive,resync,tick,state,read,
+    retryLocal() {blocked=false;},
     ready() {if (mark && !blocked) follow();update();},
     block() {blocked=true;update();},
     resume() {if (!host && track && mark?.playing) {clock();follow();send({t:'sync',uid:track.uid});}}
