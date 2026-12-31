@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fffaee">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="うたたねは、みんなで曲を予約できるカラオケルーム。招待リンクで集まって、歌声はいつものDiscordで。">
+<title>うたたね | みんなのカラオケルーム</title>
+<link rel="icon" type="image/svg+xml" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/peerjs.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+<defs>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="join" viewBox="0 0 24 24"><path d="M14 3h5q2 0 2 2v14q0 2-2 2h-5M2 12h13m-5-5 5 5-5 5"/></symbol>
+<symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-2q0-4 7-4t7 4v2m0-16q6 2 0 8m3 3q4 0 4 5"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.3 2.7Q12 12.3 12 14m0 3h.01"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+<symbol id="dice" viewBox="0 0 24 24"><g transform="rotate(16 12 12)"><rect x="4" y="4" width="16" height="16" rx="3"/><path stroke-width="3" d="M8.4 8.4h.01M12 12h.01m3.6 3.6h.01"/></g></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-3-2 3-3a4.3 4.3 0 0 1 6 6l-3 3M7 10l-3 3a4.3 4.3 0 0 0 6 6l3-3"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></symbol>
+<symbol id="icon-next" viewBox="0 0 24 24"><path d="m5 5 10 7-10 7Zm14 0v14"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M3 6h10M3 11h8M3 16h5m9 1V5l4 1"/><ellipse cx="14" cy="17" rx="3" ry="2.5"/></symbol>
+<symbol id="icon-sync" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 15-3l1 2m-5 0h5V5M20 13a8 8 0 0 1-15 3l-1-2m5 0H4v5"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+</defs></svg>
+<header class="top"><div class="brand"><img src="mark.svg" alt="" width="45" height="45">うたたね</div>
+<div class="row"><button type="button" id="guide" class="plain"><svg><use href="#help"/></svg>使い方</button>
+<button type="button" hidden id="leave" class="plain"><svg><use href="#join"/></svg>退出</button></div></header>
+<main id="home">
+  <div class="hero">
+    <h1>次、<span>なに歌う？</span></h1>
+    <p>みんなで曲を予約して、歌声はDiscordで。</p>
+    <img class="art" src="artwork.svg" alt="マイクを手に、ラジカセに乗って歌う猫" width="540" height="336">
+  </div>
+  <section class="card door" aria-label="カラオケルーム受付">
+    <div class="switch" aria-label="部屋の選択">
+      <button type="button" id="make" aria-pressed="true"><svg><use href="#plus"/></svg>部屋をつくる</button>
+      <button type="button" id="joinRoom" aria-pressed="false"><svg><use href="#join"/></svg>部屋に入る</button>
+    </div>
+    <form id="doorForm" autocomplete="off">
+      <label for="nickname">ニックネーム</label>
+      <input id="nickname" required maxlength="16" placeholder="例）ねこまる" autocomplete="nickname">
+      <label for="code">部屋ID <small id="codeHint">好きなIDに変更できます</small></label>
+      <div class="line"><input id="code" class="ident" required minlength="4" maxlength="24" autocapitalize="characters" spellcheck="false" placeholder="例）UTATANE"><button type="button" class="icon" id="random" title="別のIDをつくる" aria-label="別のIDをつくる"><svg><use href="#dice"/></svg></button></div>
+      <label for="pass">合言葉 <small id="passHint">任意</small></label>
+      <input type="password" id="pass" placeholder="必要な場合のみ入力" autocomplete="new-password" maxlength="64">
+      <p id="doorError" class="warning" role="alert" hidden></p>
+      <button type="submit" class="primary wide" id="enter" disabled><span>部屋をつくる</span><svg><use href="#arrow"/></svg></button>
+      <p class="hint" id="doorTip">作成後に招待リンクをコピーできます</p>
+      <noscript>このサイトを使うには JavaScript をオンにしてください。</noscript>
+    </form>
+  </section>
+</main>
+<footer id="foot"><span>UTATANE</span><i></i> みんなのカラオケルーム</footer>
+<main id="room" hidden>
+  <div class="roomBar">
+    <div class="row"><div class="roomLabel"><small>部屋ID</small><strong class="ident" id="roomCode"></strong></div>
+    <button class="mono" id="members"><svg><use href="#people"/></svg><span id="count"></span></button></div>
+    <div class="row"><span id="status"></span><button class="primary" id="invite"><svg><use href="#link"/></svg>招待リンク</button></div>
+  </div>
+  <div id="notice" role="status" class="notice" hidden></div>
+  <div class="layout">
+    <section class="card stage">
+      <div class="row"><h2><svg><use href="#mic"/></svg>いまの曲</h2><span class="tag" id="source"></span></div>
+      <div id="media" hidden></div>
+      <div class="cover" id="cover">
+        <img src="mark.svg" width="82" height="82" alt=""><h3 id="coverTitle"></h3>
+        <p id="coverText"></p><button class="primary" hidden id="retry">再試行</button>
+      </div>
+      <p class="warning" id="mediaWarning" hidden></p>
+      <h3 id="trackTitle"></h3><div id="singer"></div>
+      <div class="controls"><a class="plain" target="_blank" rel="noopener noreferrer" id="official" hidden>公式で開く<svg><use href="#out"/></svg></a>
+      <button id="sync" hidden class="mono"><svg><use href="#icon-sync"/></svg>位置を合わせる</button>
+      <button id="next" hidden class="primary">次の曲へ<svg><use href="#icon-next"/></svg></button></div>
+      <p class="hint" id="playerHelp"></p>
+    </section>
+    <div class="right">
+    <section class="card picker">
+      <div class="switch">
+        <button data-panel="searchForm" aria-pressed="true"><svg><use href="#search"/></svg>曲を探す</button>
+        <button data-panel="urlForm" aria-pressed="false"><svg><use href="#link"/></svg>URL</button>
+        <button data-panel="fileForm" aria-pressed="false"><svg><use href="#file"/></svg>ファイル</button>
+      </div>
+      <form id="searchForm">
+        <div class="line"><input id="query" type="search" aria-label="曲名やアーティスト名" placeholder="曲名やアーティスト名" required maxlength="120"><button class="primary">検索</button></div>
+        <div class="searchTools"><label class="check"><input type="checkbox" id="karaoke">カラオケ向け</label>
+          <button type="button" id="config" class="text">検索設定</button></div>
+        <div id="results" aria-live="polite"></div>
+        <p class="hint">公式サイトで探す <small>別タブで開きます</small></p><div id="choices"></div>
+        <p class="hint">見つけた曲の共有リンクを「URL」に貼って予約できます。</p>
+      </form>
+      <form id="urlForm" hidden>
+        <label for="url">曲や動画の共有URL</label><input id="url" required placeholder="https://…" autocomplete="off" autocapitalize="none" maxlength="4096">
+        <label for="urlTitle">曲名 <small>任意</small></label><input id="urlTitle" placeholder="取得できない場合は手入力" maxlength="100">
+        <p class="hint" id="linkInfo"></p><button class="primary wide">予約する<svg><use href="#plus"/></svg></button>
+      </form>
+      <form id="fileForm" hidden>
+        <label for="fileInput">手持ちの伴奏 <small>25 MiBまで</small></label>
+        <input type="file" id="fileInput" accept="audio/*,video/*" required>
+        <label for="fileTitle">曲名 <small>任意</small></label><input id="fileTitle" maxlength="100" placeholder="未入力ならファイル名">
+        <p class="hint">MP3・M4A・WAV・MP4など。曲の番が来ると参加者全員にファイルが届きます。共有できる音源だけを選び、曲が終わるまで部屋にいてください。</p>
+        <button class="primary wide">共有して予約<svg><use href="#plus"/></svg></button>
+      </form>
+      <div class="warning" id="addError" role="alert" hidden></div>
+    </section>
+    <section class="card queue">
+      <div class="row"><h2><svg><use href="#list"/></svg>予約リスト</h2><span id="total" class="tag"></span></div>
+      <ol id="listItems"></ol><p id="empty" class="hint"></p>
+    </section>
+    </div>
+  </div>
+</main>
+<dialog id="how"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button>
+  <h2>うたたねの使い方</h2>
+  <h3>1　部屋をつくって招待</h3><p>ニックネームと部屋IDを決め、必要なら合言葉を設定します。「招待リンク」を押してDiscordなどで共有してください。合言葉は別に伝えます。</p>
+  <h3>2　みんなで曲を予約</h3><p>招待された人はリンクか部屋IDで参加。「曲を探す」で曲名を検索するか、「URL」に共有リンクを貼ります。「ファイル」から自分の伴奏も選べます。</p>
+  <h3>3　歌声はDiscordで</h3><p>いつもの通話につなぎ、イヤホンを使ってください。このサイトはマイクも画面共有も使いません。ホストとその曲の予約者が再生や曲送りを操作できます。再生が始まらない端末では各自で再生を押してください。</p>
+  <p>YouTubeとニコニコ動画は埋め込み対応の動画のみ。広告・端末・通信環境でずれが生じます。ニコニコ動画の同期は試験対応です。他のサービスは各自の公式ページで再生します。</p>
+  <h3>部屋を使う前に</h3><p>ホストがタブを閉じると部屋と予約は消えます。参加中はスリープを避けてください。端末同士の直接通信で相手にIPアドレスが分かる場合があります。信頼できる人だけを招待し、他で使っているパスワードは入力しないでください。</p>
+  <p>フォントにGoogle Fonts、接続にPeerJSの仲介サービス、検索や曲名取得、埋め込みに各配信サービスを利用します。ファイルは部屋の参加者に直接送られます。許可を得た素材だけを共有してください。</p>
+</dialog>
+<dialog id="settings"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button>
+  <h2>検索設定</h2><p>「検索」でApple Musicの曲名を表示します。YouTubeの結果もここに表示するには、ご自身のYouTube Data API v3のブラウザ用キーを入力してください。キーがなくても各サイトの検索やURL予約は使えます。</p>
+  <form id="keyForm" autocomplete="off"><label for="apiKey">YouTube APIキー <small>任意</small></label><input type="password" id="apiKey" placeholder="空欄にすると解除" maxlength="150" autocomplete="off">
+  <p class="hint">このサイトとYouTube Data APIだけに利用制限をかけたキーを使用してください。このタブでのみ保持し、ルームには送りません。</p>
+  <button class="primary wide">決定</button></form>
+</dialog>
+<dialog id="memberList"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button><h2>参加者</h2><ul id="names"></ul></dialog>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="confirmText"></p>
+  <form method="dialog" class="row"><button class="mono" value="cancel">やめる</button><button value="yes" class="primary" id="yes">退出する</button></form></dialog>
+<dialog id="copy"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button><h2>招待リンク</h2><p>このリンクをコピーして共有してください。</p><input readonly id="share" aria-label="招待リンク"></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
