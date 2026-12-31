@@ -1,4 +1,4 @@
-import {openRoom} from './room.js';
+import {openRoom} from './room.js?v=2';
 import {createFiles} from './files.js';
 import {createPlayer} from './player.js';
 import {setupPicker} from './picker.js';
@@ -15,6 +15,7 @@ const inviteCode = () => codeOf(new URLSearchParams(location.hash.slice(1)).get(
 const validCode = code => /^[A-Z0-9-]{4,24}$/.test(code);
 const node = (tag,text) => {const el = document.createElement(tag); el.textContent = text; return el;};
 const homeTitle = document.title;
+const onlineOnly = new URLSearchParams(location.search).get('transport') === 'webrtc';
 let hosting = true, created = makeCode(), invited = inviteCode(), session, toastTimer;
 const picker = setupPicker(reserve);
 
@@ -51,6 +52,7 @@ function mode(host) {
   $('passHint').textContent = host ? '任意' : '設定されている場合';
   $('codeHint').textContent = host ? '好きなIDに変更できます' : 'ホストから届いたID';
   $('doorTip').textContent = host ? '作成後に招待リンクをコピーできます' : '部屋IDは大文字・小文字を区別しません';
+  if (!host && onlineOnly) $('doorTip').textContent = 'タブ間接続を使わず、WebRTCで接続します';
   say('doorError','');
   busy(false);
 }
@@ -101,7 +103,7 @@ function connected(s, status, detail) {
     }
   }
   $('status').className = status;
-  $('status').textContent = status === 'local' ? 'タブ間接続' : s.host ? 'ホスト' : '接続中';
+  $('status').textContent = status === 'local' ? 'タブ間接続' : s.host ? 'ホスト' : '接続済み';
   say('notice',status === 'local' ? detail : '');
 }
 
@@ -119,7 +121,7 @@ function start(event) {
   const s = session = {name, code, host:hosting, queue:[], members:new Map(), pending:new Map(),
     active:false, current:null, position:null, loaded:''};
   try {
-    s.room = openRoom({host:s.host,code,password,name,
+    s.room = openRoom({host:s.host,code,password,name,onlineOnly,
       onStatus:(status,detail)=>connected(s,status,detail),
       onPeer:(id,who,joined)=>{
         if (session !== s || !s.host) return;

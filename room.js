@@ -18,7 +18,7 @@ async function makeKey(code, password) {
   }, source, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign', 'verify']);
 }
 
-export function openRoom({host, code, password = '', name, onStatus, onMessage, onPeer}) {
+export function openRoom({host, code, password = '', name, onStatus, onMessage, onPeer, onlineOnly = false}) {
   const id = host ? 'host' : 'g' + random();
   // PeerJS requires non-repeated separators; lowercase x is outside the code alphabet.
   const room = 'utatane-v1-' + String(code).replaceAll('-', 'x');
@@ -139,7 +139,7 @@ export function openRoom({host, code, password = '', name, onStatus, onMessage, 
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
-    if (msg.t === 'bye') return drop(link);
+    if (msg.t === 'bye') return drop(link, 'ホストが部屋を閉じました。');
     if (link.ready) {
       link.seen = Date.now();
       if (msg.t === 'data' && 'data' in msg) event(onMessage, host ? link.id : 'host', msg.data);
@@ -247,7 +247,7 @@ export function openRoom({host, code, password = '', name, onStatus, onMessage, 
     key = makeKey(code, password);
     key.catch(() => fail('合言葉の認証を準備できませんでした。'));
     globalThis.addEventListener?.('pagehide', close, {once:true});
-    setupLobby();
+    if (host || !onlineOnly) setupLobby();
     heartbeat = setInterval(() => {
       for (const link of links.values()) {
         if (!link.ready) continue;
