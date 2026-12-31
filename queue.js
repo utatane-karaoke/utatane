@@ -3,9 +3,9 @@ import {validFile} from './files.js';
 
 export const providers = {
   youtube: 'YouTube', nico: 'ニコニコ動画', spotify: 'Spotify', apple: 'Apple Music',
-  soundcloud: 'SoundCloud', vimeo: 'Vimeo', file: 'ファイル',
+  soundcloud: 'SoundCloud', vimeo: 'Vimeo', file: 'ファイル', check: '同期テスト',
 };
-export const embedded = song => ['youtube', 'nico', 'file'].includes(song?.provider);
+export const embedded = song => ['youtube', 'nico', 'file', 'check'].includes(song?.provider);
 export const canControl = (song, user) => !!song && (song.owner === user || user === 'host');
 export const validId = id => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id);
 const userId = id => typeof id === 'string' && /^(host|g[0-9a-f]{32})$/.test(id);
@@ -23,6 +23,7 @@ function normalize(raw, owner, name) {
   if (!validId(raw?.uid) || !userId(owner)) return null;
   const song = {uid:raw.uid, title:clean(raw.title), owner, name:clean(name,16)};
   if (!song.name || !song.title) return null;
+  if (raw.provider === 'check') return owner === 'host' ? {...song,provider:'check',title:'同期テスト（60秒・無音）'} : null;
   if (raw.provider === 'file') {
     return validFile(raw.mime,raw.size) ? {...song,provider:'file',mime:raw.mime,size:raw.size} : null;
   }

@@ -8,10 +8,10 @@
 <meta name="description" content="うたたねは、みんなで曲を予約できるカラオケルーム。招待リンクで集まって、歌声はいつものDiscordで。">
 <title>うたたね | みんなのカラオケルーム</title>
 <link rel="icon" type="image/svg+xml" href="mark.svg">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=5">
 <script defer src="vendor/peerjs.min.js"></script>
 <script defer src="vendor/paho-mqtt-min.js"></script>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
@@ -55,8 +55,8 @@
       <div class="line"><input id="code" class="ident" required minlength="4" maxlength="24" autocapitalize="characters" spellcheck="false" placeholder="例）UTATANE"><button type="button" class="icon" id="random" title="別のIDをつくる" aria-label="別のIDをつくる"><svg><use href="#dice"/></svg></button></div>
       <label for="pass">合言葉 <small id="passHint">任意</small></label>
       <input type="password" id="pass" placeholder="必要な場合のみ入力" autocomplete="new-password" maxlength="64">
-      <label id="relayLabel" class="check"><input id="lite" type="checkbox">予約専用モード <small>直接つながらないとき</small></label>
-      <p class="hint" id="relayHint" hidden>招待リンクで参加する部屋です。予約情報を暗号化してEMQXの公開テストサーバーで中継します。個人情報は入力しないでください。再生は各自で行い、ファイル共有は使えません。</p>
+      <label id="relayLabel" class="check"><input id="direct" type="checkbox">直接接続のみ <small>手持ちのファイルも使う場合</small></label>
+      <p class="hint" id="relayHint" hidden>招待リンクでは予約と再生位置を暗号化し、EMQXの公開テストサーバーで中継します。個人情報は入力しないでください。</p>
       <p id="doorError" class="warning" role="alert" hidden></p>
       <button type="submit" class="primary wide" id="enter" disabled><span>部屋をつくる</span><svg><use href="#arrow"/></svg></button>
       <p class="hint" id="doorTip">作成後に招待リンクをコピーできます</p>
@@ -78,12 +78,16 @@
       <div id="media" hidden></div>
       <div class="cover" id="cover">
         <img src="mark.svg" width="82" height="82" alt=""><h3 id="coverTitle"></h3>
-        <p id="coverText"></p><button class="primary" hidden id="retry">再試行</button>
+        <p id="coverText"></p><button class="primary" hidden id="retry">再試行</button><button type="button" id="trySync" hidden class="testButton"><svg><use href="#icon-sync"/></svg>同期を試す（無音）</button>
       </div>
       <p class="warning" id="mediaWarning" hidden></p>
       <h3 id="trackTitle"></h3><div id="singer"></div>
-      <div class="controls"><a class="plain" target="_blank" rel="noopener noreferrer" id="official" hidden>公式で開く<svg><use href="#out"/></svg></a>
-      <button id="sync" hidden class="mono"><svg><use href="#icon-sync"/></svg>位置を合わせる</button>
+      <div class="syncPanel" id="syncPanel" hidden>
+        <span id="syncStatus"></span>
+        <span>共有位置 <b id="sharedTime">00:00</b></span><span>この端末 <b id="localTime">--:--</b></span>
+      </div>
+      <div class="controls" id="controls"><a class="plain" target="_blank" rel="noopener noreferrer" id="official" hidden>公式で開く<svg><use href="#out"/></svg></a>
+      <button id="sync" hidden class="mono"><svg><use href="#icon-sync"/></svg><span id="syncText">位置を合わせる</span></button>
       <button id="next" hidden class="primary">次の曲へ<svg><use href="#icon-next"/></svg></button></div>
       <p class="hint" id="playerHelp"></p>
     </section>
@@ -95,17 +99,20 @@
         <button data-panel="fileForm" aria-pressed="false"><svg><use href="#file"/></svg>ファイル</button>
       </div>
       <form id="searchForm">
-        <div class="line"><input id="query" type="search" aria-label="曲名やアーティスト名" placeholder="曲名やアーティスト名" required maxlength="120"><button class="primary">検索</button></div>
-        <div class="searchTools"><label class="check"><input type="checkbox" id="karaoke">カラオケ向け</label>
-          <button type="button" id="config" class="text">検索設定</button></div>
+        <div class="line"><input id="query" type="search" aria-label="曲名やアーティスト名" placeholder="曲名やアーティスト名" required maxlength="160"><button class="primary">検索</button></div>
+        <div id="providers" role="group" aria-label="動画サイトを絞り込む"><button type="button" data-site="both" aria-pressed="true">両方</button><button type="button" data-site="youtube" aria-pressed="false">YouTube</button><button type="button" data-site="nico" aria-pressed="false">ニコニコ動画</button></div>
+        <div class="searchTools"><label class="check"><input type="checkbox" id="karaoke">伴奏候補を優先</label><button type="button" id="config" class="text">検索設定</button></div>
+        <p class="hint" id="searchHelp">公開データベースの登録動画を検索できます。曲名だけで探すのがおすすめです。</p>
         <div id="results" aria-live="polite"></div>
-        <p class="hint">公式サイトで探す <small>別タブで開きます</small></p><div id="choices"></div>
-        <p class="hint">見つけた曲の共有リンクを「URL」に貼って予約できます。</p>
+        <details id="moreSites"><summary>公式サイトで探す・その他のサービス</summary>
+          <div id="choices"></div>
+          <p class="hint">各サイトを別タブで開きます。動画の共有リンクを「URL」に貼って予約できます。</p>
+        </details>
       </form>
       <form id="urlForm" hidden>
         <label for="url">曲や動画の共有URL</label><input id="url" required placeholder="https://…" autocomplete="off" autocapitalize="none" maxlength="4096">
         <label for="urlTitle">曲名 <small>任意</small></label><input id="urlTitle" placeholder="取得できない場合は手入力" maxlength="100">
-        <p class="hint" id="linkInfo"></p><button class="primary wide">予約する<svg><use href="#plus"/></svg></button>
+        <div id="linkSite"></div><p class="hint" id="linkInfo"></p><button class="primary wide">予約する<svg><use href="#plus"/></svg></button>
       </form>
       <form id="fileForm" hidden>
         <label for="fileInput">手持ちの伴奏 <small>25 MiBまで</small></label>
@@ -125,20 +132,38 @@
 </main>
 <dialog id="how"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button>
   <h2>うたたねの使い方</h2>
-  <h3>1　部屋をつくって招待</h3><p>ニックネームと部屋IDを決め、必要なら合言葉を設定します。「招待リンク」を押してDiscordなどで共有してください。合言葉は別に伝えます。</p>
-  <h3>2　みんなで曲を予約</h3><p>招待された人はリンクか部屋IDで参加。「曲を探す」で曲名を検索するか、「URL」に共有リンクを貼ります。「ファイル」から自分の伴奏も選べます。</p>
-  <h3>3　歌声はDiscordで</h3><p>いつもの通話につなぎ、イヤホンを使ってください。このサイトはマイクも画面共有も使いません。ホストとその曲の予約者が再生や曲送りを操作できます。再生が始まらない端末では各自で再生を押してください。</p>
-  <p>YouTubeとニコニコ動画は埋め込み対応の動画のみ。広告・端末・通信環境でずれが生じます。ニコニコ動画の同期は試験対応です。他のサービスは各自の公式ページで再生します。</p>
-  <h3>離れた友達が入れないとき</h3><p>ホストが「予約専用モード」にチェックを入れて新しく部屋を作り、その招待リンクを共有します。予約情報を暗号化してEMQXの公開テストサーバーで中継するため、端末同士で直接通信できない場合にも使えます。招待リンクには鍵が含まれます。知り合いだけに渡してください。部屋IDだけでは入れません。</p>
-  <p>このモードでは曲を各自で公式サイトから再生します。音源ファイルや再生位置の共有はできません。通信量の上限や一時的な切断で更新が止まることがあります。</p>
-  <h3>部屋を使う前に</h3><p>ホストがタブを閉じると部屋と予約は消えます。参加中はスリープを避けてください。端末同士の直接通信で相手にIPアドレスが分かる場合があります。信頼できる人だけを招待し、他で使っているパスワードは入力しないでください。</p>
-  <p>フォントにGoogle Fonts、接続にPeerJSの仲介サービス、検索や曲名取得、埋め込みに各配信サービスを利用します。ファイルは部屋の参加者に直接送られます。許可を得た素材だけを共有してください。</p>
+  <h3>1　友達を招待</h3>
+  <p>ニックネームと部屋IDを決めて「部屋をつくる」を押します。「招待リンク」をコピーしてDiscordで共有してください。合言葉を設定した場合は別に伝えます。</p>
+  <p>部屋IDだけでも直接接続できます。IDが分かる人も参加できるので、仲間だけで使うときは合言葉を設定してください。</p>
+  <h3>2　曲を探して予約</h3>
+  <p>曲名を入力して「検索」を押し、動画サイトと曲名を確認して「予約」を押します。YouTubeとニコニコ動画を絞り込めます。伴奏候補は曲の分類や動画名から推定しており、歌入りの場合もあります。</p>
+  <p>検索対象は公開データベースの登録作品です。見つからない場合は動画の共有URLを貼り付けてください。Spotifyなどのリンクは各自で開く方式です。</p>
+  <h3>3　歌声はDiscordで</h3>
+  <p>ホストか予約者がプレーヤーで再生・一時停止・早送りをすると、部屋全体に伝わります。曲の終了を検知すると次の予約に進みます。マイク・画面共有は使いません。歌声はDiscordの通話から送ってください。</p>
+  <p>参加者は動画を画面に表示しておいてください。再生が始まらない場合は端末で再生を押してから「位置を合わせる」を押します。広告や通信状況でずれる場合があります。ニコニコ動画の同期は試験対応です。埋め込み不可の動画は同期できません。</p>
+  <h3>通信とプライバシー</h3>
+  <p>ホストがページを閉じるか再読み込みすると、部屋と予約が消えます。招待リンクでは名前・予約・再生位置を暗号化してEMQXの公開テストサーバーで中継します。試験提供のため接続が切れることがあります。音声や動画は中継しません。鍵を含む招待リンクは信頼できる人のみに渡してください。</p>
+  <p>「直接接続のみ」で作成した場合や部屋IDを入力して参加した場合は、PeerJSを使って接続します。相手にIPアドレスが分かる場合があります。ファイル共有は「直接接続のみ」の部屋で使えます。共有の許可がある音源だけを選んでください。</p>
+  <p>検索語は検索先、動画IDは各配信元に送られます。フォントにGoogle Fontsを利用しています。YouTubeの利用には<a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube利用規約</a>と<a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Googleプライバシーポリシー</a>が適用されます。</p>
 </dialog>
 <dialog id="settings"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button>
-  <h2>検索設定</h2><p>「検索」でApple Musicの曲名を表示します。YouTubeの結果もここに表示するには、ご自身のYouTube Data API v3のブラウザ用キーを入力してください。キーがなくても各サイトの検索やURL予約は使えます。</p>
-  <form id="keyForm" autocomplete="off"><label for="apiKey">YouTube APIキー <small>任意</small></label><input type="password" id="apiKey" placeholder="空欄にすると解除" maxlength="150" autocomplete="off">
-  <p class="hint">このサイトとYouTube Data APIだけに利用制限をかけたキーを使用してください。このタブでのみ保持し、ルームには送りません。</p>
-  <button class="primary wide">決定</button></form>
+  <h2>検索設定</h2>
+  <form id="keyForm" autocomplete="off">
+    <label for="db">曲情報の検索先</label>
+    <select id="db">
+      <option value="all">すべての登録曲</option>
+      <option value="vocadb">VocaDB（ボカロなど）</option>
+      <option value="utaite">UtaiteDB（歌ってみたなど）</option>
+      <option value="touhou">TouhouDB（東方など）</option>
+      <option value="wikidata">Wikidata（一般の楽曲など）</option>
+    </select>
+    <p class="hint">登録されたYouTube・ニコニコ動画のリンクを検索します。各動画サイトの全件検索ではありません。</p>
+    <label for="apiKey">YouTube公式検索も使う <small>任意</small></label>
+    <input type="password" id="apiKey" placeholder="YouTube Data API v3 キー" maxlength="150" autocomplete="off">
+    <p class="hint">このサイトとYouTube Data APIに限定したブラウザ用キーを使ってください。このタブのメモリーでのみ保持します。空欄で解除できます。</p>
+    <p class="hint">曲情報は <a href="https://vocadb.net/" target="_blank" rel="noopener noreferrer">VocaDB</a>・<a href="https://utaitedb.net/" target="_blank" rel="noopener noreferrer">UtaiteDB</a>・<a href="https://touhoudb.com/" target="_blank" rel="noopener noreferrer">TouhouDB</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>）とWikidata（CC0）より取得し、表示用に整理しています。</p>
+    <button class="primary wide">決定</button>
+  </form>
 </dialog>
 <dialog id="memberList"><button class="icon x" aria-label="閉じる"><svg><use href="#close"/></svg></button><h2>参加者</h2><ul id="names"></ul></dialog>
 <dialog id="confirm"><h2 id="confirmTitle"></h2><p id="confirmText"></p>

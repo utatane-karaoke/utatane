@@ -1,7 +1,7 @@
 // Ephemeral, non-commercial test mode, used only when a host opts in.
 // Only opaque topics and encrypted text frames reach the public MQTT sandbox.
 const endpoint = 'wss://broker.emqx.io:8084/mqtt';
-const unavailable = '予約専用の中継に接続できません。通常の部屋を使うか、少し待ってからお試しください。';
+const unavailable = '中継に接続できません。直接接続を試すか、時間を置いてお試しください。';
 const MAX = 80 * 1024;
 
 export function openChannel(topic, {onOpen,onText,onError}) {

@@ -6,36 +6,42 @@ const TAP = '再生がブロックされました。プレーヤーの再生ボ�
 const UNAVAILABLE = 'ここでは再生できません。元のサイトで開いてください。';
 const now = () => performance.now() / 1000;
 const elapsed = s => s.seconds + (s.playing ? now() - s.at : 0);
-let youtubeReady;
 let playerSerial = 0;
 
-function getYouTube() {
+function getYouTube(signal) {
   if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (youtubeReady) return youtubeReady;
-  youtubeReady = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const previous = window.onYouTubeIframeAPIReady;
     const script = document.createElement('script');
     const timeout = setTimeout(fail, 15000);
-    function fail() {
+    function cleanup() {
       clearTimeout(timeout);
-      script.remove();
+      script.onerror = null;
+      signal.removeEventListener('abort', cancel);
       if (window.onYouTubeIframeAPIReady === ready) window.onYouTubeIframeAPIReady = previous;
-      youtubeReady = null;
+    }
+    function cancel() {
+      cleanup();
+      script.remove();
+      resolve(null);
+    }
+    function fail() {
+      cleanup();
+      script.remove();
       reject(new Error('YouTube SDK unavailable'));
     }
     function ready() {
-      clearTimeout(timeout);
-      window.onYouTubeIframeAPIReady = previous;
+      cleanup();
       resolve(window.YT);
       previous?.();
     }
+    signal.addEventListener('abort', cancel);
     window.onYouTubeIframeAPIReady = ready;
     script.async = true;
     script.onerror = fail;
     script.src = YOUTUBE + '/iframe_api';
     document.head.append(script);
   });
-  return youtubeReady;
 }
 
 function frame(ctx, url) {
@@ -64,109 +70,170 @@ async function youtube(ctx) {
   });
   const el = frame(ctx, url);
   ctx.slot.append(el);
-  const yt = await getYouTube();
+  const yt = await getYouTube(ctx.signal);
   if (ctx.signal.aborted) return;
-  let cue = 0;
-  let timer;
+
+  let cue = 0, running = false, seek = null, deferred = null, timer;
   const player = new yt.Player(el, { events: {
     onReady({target}) {
-      if (ctx.signal.aborted) return;
+      if (ctx.signal.aborted || timer != null) return;
       function read() {
         const code = target.getPlayerState();
-        return { playing: code === 1 || code === 3,
-          seconds: code === 5 || code === -1 ? cue : target.getCurrentTime() || 0 };
+        return {playing: code === 1 || (code === 3 && running),
+          seconds: code === 5 || code === -1 ? cue : target.getCurrentTime() || 0};
       }
-      ctx.ready(read, goal => {
-        const state = target.getPlayerState();
-        // A seek from an unstarted video would start it even for a pause command.
-        if (!goal.playing && [-1, 0, 5].includes(state)) {
+      function write(goal) {
+        const code = target.getPlayerState();
+        deferred = seek = null;
+        if (!goal.playing && [-1, 0, 5].includes(code)) {
+          // A plain seek on a cued video would start it.
           cue = goal.seconds;
           target.cueVideoById({videoId: ctx.item.id, startSeconds: cue});
+          ctx.change({playing:false, seconds:cue});
           return;
         }
-        if (goal.playing && state !== 1 && !visible(el)) {
-          ctx.block('画面にプレーヤーを表示してから、再生ボタンを押してください。');
+        if (goal.playing && code !== 1 && !visible(el)) {
+          deferred = goal;
+          ctx.notice('プレーヤーが画面に表示されると再生を試みます。');
           return;
         }
-        if (Math.abs(read().seconds - goal.seconds) > 0.45) target.seekTo(goal.seconds, true);
-        if (goal.playing) target.playVideo();
-        else target.pauseVideo();
-      });
-      // The IFrame API has no separate seek event.
+        // Do not seek through prerolls or unstarted media. Apply the last
+        // requested offset once the SDK confirms the new play/pause state.
+        if (code === (goal.playing ? 1 : 2)) {
+          if (Math.abs(read().seconds - goal.seconds) > 0.35) target.seekTo(goal.seconds, true);
+        } else {
+          seek = goal;
+          if (goal.playing) target.playVideo();
+          else target.pauseVideo();
+        }
+      }
+      // YouTube exposes no separate user-seek event. Observe actual time, never
+      // infer a seek merely because the player stopped advancing during buffering.
       timer = setInterval(() => {
-        if ([1, 2].includes(target.getPlayerState())) ctx.change(read());
-      }, 550);
+        if (ctx.signal.aborted) return;
+        if (deferred && visible(el)) {
+          const goal = deferred;
+          deferred = null;
+          ctx.notice('');
+          ctx.resume(goal);
+          return;
+        }
+        if (!deferred && !seek && [1, 2].includes(target.getPlayerState())) ctx.change(read());
+      }, 450);
+      ctx.ready(read, write);
     },
     onStateChange({data, target}) {
-      if (data === 0) ctx.finish();
-      if (data === 1 || data === 2) {
-        ctx.change({playing: data === 1, seconds: target.getCurrentTime() || 0});
+      if (ctx.signal.aborted) return;
+      if (data === 5) running = false;
+      if (data === 0) {
+        running = false;
+        if (!seek && !deferred) {
+          ctx.finish(target.getCurrentTime(), target.getDuration?.(), () => target.getPlayerState() === 0);
+        }
+        return;
       }
+      if (data !== 1 && data !== 2) return;
+      running = data === 1;
+      if (deferred && !running) return;
+      if (running) deferred = null;
+      if (seek) {
+        if (seek.playing !== running) return;
+        const goal = seek;
+        seek = null;
+        const offset = elapsed(goal);
+        if (Math.abs(target.getCurrentTime() - offset) > 0.35) target.seekTo(offset, true);
+      }
+      ctx.change({playing: running, seconds: target.getCurrentTime() || 0});
     },
-    onAutoplayBlocked() { ctx.block(TAP); },
+    onAutoplayBlocked() { seek = deferred = null; ctx.block(TAP); },
     onError({data}) {
+      seek = deferred = null;
       ctx.block(data === 153 ? 'YouTube が掲載元を確認できません。HTTPS の公開ページから開き直してください。' : UNAVAILABLE);
     }
   }});
-  ctx.signal.addEventListener('abort', () => {
+  const dispose = () => {
     clearInterval(timer);
     player.destroy();
-  });
+  };
+  if (ctx.signal.aborted) dispose();
+  else ctx.signal.addEventListener('abort', dispose);
 }
 
-// NicoNico's iframe is native. Its optional messaging protocol is undocumented,
-// so retain the iframe controls and external link even if messaging is absent.
+// The native embed's postMessage interface is undocumented. Keep the built-in
+// controls and external link available even when the message channel is absent.
 function nico(ctx) {
   const playerId = 'utatane-' + (++playerSerial);
   const url = new URL('/watch/' + ctx.item.id, NICO);
   url.search = new URLSearchParams({jsapi: '1', playerId});
   const el = frame(ctx, url);
-  let loaded = false;
-  let playing = false;
-  let seconds = 0;
-  let seek = null;
+  let loaded = false, playing = false, seeking = false, started = false;
+  let seconds = 0, duration = 0, seek = null;
   const read = () => ({playing, seconds});
   function send(eventName, data) {
     el.contentWindow?.postMessage({sourceConnectorType: 1, eventName, playerId, data}, NICO);
   }
   function position(time) {
-    if (Math.abs(time - seconds) > 0.45) send('seek', {time: Math.round(time * 1000)});
+    if (Math.abs(time - seconds) > 0.35) send('seek', {time: Math.round(time * 1000)});
   }
+  function write(goal) {
+    const inFlight = seek;
+    seek = null;
+    if (goal.playing && !playing) {
+      seek = goal;
+      send('play');
+    } else {
+      if (!goal.playing && (playing || inFlight)) send('pause');
+      position(goal.seconds);
+    }
+  }
+
   window.addEventListener('message', e => {
     if (e.origin !== NICO || e.source !== el.contentWindow || e.data?.playerId !== playerId) return;
-    const {eventName, data} = e.data;
-    if (eventName === 'error') ctx.block(UNAVAILABLE);
-    if (eventName === 'player-error:video:play') ctx.block(TAP);
+    const {eventName, data, sourceConnectorType} = e.data;
+    if (sourceConnectorType != null && sourceConnectorType !== 0) return;
+    if (eventName === 'error' || eventName === 'player-error:video:play') {
+      seek = null;
+      playing = false;
+      ctx.block(eventName === 'error' ? UNAVAILABLE : TAP);
+      return;
+    }
     if (eventName === 'loadComplete' && !loaded) {
       loaded = true;
-      ctx.ready(read, goal => {
-        seek = null;
-        if (!goal.playing) send('pause');
-        if (goal.playing && !playing) {
-          seek = goal.seconds;
-          send('play');
-        } else {
-          position(goal.seconds);
-        }
-      });
+      duration = Number(data?.videoInfo?.lengthInSeconds) || 0;
+      ctx.ready(read, write);
+      return;
     }
     if (!loaded || !data) return;
-    if (eventName === 'playerMetadataChange' && Number.isFinite(data.currentTime)) {
+    if (eventName === 'playerMetadataChange') {
+      // Unlike videoInfo.lengthInSeconds, transport fields are milliseconds.
+      if (Number.isFinite(data.duration) && data.duration > 0) duration ||= data.duration / 1000;
+      if (!Number.isFinite(data.currentTime)) return;
       seconds = Math.max(0, data.currentTime / 1000);
-      if (playing || seconds > 0) ctx.change(read());
+      if (!seeking && !seek && (started || seconds > 0)) ctx.change(read());
     }
-    if (eventName === 'statusChange' || eventName === 'playerStatusChange') {
-      if (data.playerStatus === 4) {
-        playing = false;
-        ctx.finish();
-      } else if (data.playerStatus === 2 || data.playerStatus === 3) {
-        playing = data.playerStatus === 2;
-        if (playing && seek !== null) {
-          position(seek);
+    if (eventName !== 'statusChange' && eventName !== 'playerStatusChange') return;
+    seeking = Boolean(data.seekStatus);
+    if (seeking) return;
+    if (data.playerStatus === 4) {
+      playing = false;
+      if (started && !seek) ctx.finish(seconds, duration, () => !playing);
+    } else if (data.playerStatus === 2 || data.playerStatus === 3) {
+      playing = data.playerStatus === 2;
+      if (playing) {
+        started = true;
+        if (seek) {
+          position(elapsed(seek));
           seek = null;
         }
-        ctx.change(read());
+      } else if (seek) {
+        // Some browsers reject the first play with only a paused transition.
+        if (!started) {
+          seek = null;
+          ctx.block(TAP);
+        }
+        return;
       }
+      if (started) ctx.change(read());
     }
   }, {signal: ctx.signal});
   ctx.slot.append(el);
@@ -211,7 +278,7 @@ function localFile(ctx, objectUrl) {
     });
   });
   for (const name of ['play', 'pause', 'seeked']) {
-    listen(name, () => { if (!el.ended) ctx.change(read()); });
+    listen(name, () => { if (!el.ended) ctx.change(read(), name === 'seeked'); });
   }
   listen('ended', ctx.finish);
   listen('error', () => ctx.block('このファイルは再生できません。形式を確認し、別のファイルをお試しください。'));
@@ -223,7 +290,7 @@ function localFile(ctx, objectUrl) {
   el.src = objectUrl;
 }
 
-export function createPlayer(containerElement, onPlayback, onFinish, warn) {
+export function createPlayer(containerElement, onPlayback, onFinish, warn, onReady = () => {}) {
   let current = null;
   function destroy() {
     current?.abort();
@@ -243,72 +310,106 @@ export function createPlayer(containerElement, onPlayback, onFinish, warn) {
 
     const controller = new AbortController();
     const {signal} = controller;
-    let read = null;
-    let write = null;
-    let pending = null;
-    let expected = null;
-    let finished = false;
+    let read = null, write = null, pending = null, expected = null;
+    let finished = false, started = false, blocked = false, slow = false, endTimer;
     let last = {seconds: 0, playing: false, at: now()};
 
     function apply(goal) {
-      if (!goal || typeof goal.playing !== 'boolean' || !Number.isFinite(goal.seconds)) return;
+      if (signal.aborted || typeof goal?.playing !== 'boolean' || !Number.isFinite(goal.seconds)) return;
       const command = {playing: goal.playing, seconds: Math.max(0, goal.seconds), at: now()};
       if (!write) { pending = command; return; }
-      const before = read();
-      if (before.playing === command.playing && Math.abs(before.seconds - command.seconds) < 0.12) return;
-      finished = false;
-      last = expected = command;
-      try { write(command); }
-      catch { ctx.block('再生位置を合わせられません。プレーヤーから操作してください。'); }
+      clearTimeout(endTimer);
+      endTimer = null;
+      try {
+        const before = read();
+        if (!expected && !blocked && before.playing === command.playing &&
+            Math.abs(before.seconds - command.seconds) <= (isFile ? 0.12 : 0.35)) return;
+        if (blocked) warn('');
+        blocked = finished = false;
+        expected = command;
+        write(command);
+      } catch { ctx.block('再生位置を合わせられません。プレーヤーから操作してください。'); }
     }
     const deadline = setTimeout(() => {
-      if (!write) ctx.block('読み込みに時間がかかっています。プレーヤーから直接再生してください。');
+      if (!write) {
+        slow = true;
+        ctx.notice('読み込みに時間がかかっています。プレーヤーから直接再生してください。');
+      }
     }, 18000);
-    signal.addEventListener('abort', () => clearTimeout(deadline));
+    signal.addEventListener('abort', () => {
+      clearTimeout(deadline);
+      clearTimeout(endTimer);
+    });
     const ctx = {
       item, signal, slot: containerElement,
+      resume(goal) { apply({playing: goal.playing, seconds: elapsed(goal)}); },
       ready(reader, writer) {
-        if (signal.aborted) return;
+        if (signal.aborted || read) return;
         clearTimeout(deadline);
         read = reader;
         write = writer;
+        if (slow) warn('');
         if (pending) {
-          const goal = pending;
+          ctx.resume(pending);
           pending = null;
-          apply({playing: goal.playing, seconds: elapsed(goal)});
         }
+        if (!signal.aborted) onReady(item);
       },
+      notice(message) { if (!signal.aborted) warn(message); },
       block(message) {
         if (signal.aborted) return;
         clearTimeout(deadline);
-        expected = null;
-        pending = null;
-        warn(message);
+        clearTimeout(endTimer);
+        endTimer = null;
+        blocked = true;
+        pending = expected = null;
+        warn(message,true);
       },
-      // Ignore the play/pause/seek echoes produced by an inbound room command.
-      // Progress samples also detect local seeks on players without seek events.
-      change(state) {
+      // A delayed acknowledgement must not turn into a new room command.
+      change(state, explicitSeek = false) {
         if (signal.aborted || !read || !Number.isFinite(state.seconds)) return;
-        if (expected && now() - expected.at < 3) {
-          if (state.playing === expected.playing && Math.abs(state.seconds - elapsed(expected)) < 1) {
-            expected = null;
-            last = {...state, at: now()};
+        if (state.playing) {
+          started = true;
+          finished = false;
+          clearTimeout(endTimer);
+          endTimer = null;
+          if (blocked) {
+            blocked = false;
+            warn('');
           }
+        }
+        if (finished || blocked || endTimer) return;
+        if (expected) {
+          const after = now() - expected.at;
+          const close = state.seconds >= expected.seconds - 1.1 && state.seconds <= elapsed(expected) + 1.1;
+          if (after > 4 || (state.playing === expected.playing && close)) expected = null;
+          last = {...state, at: now()};
           return;
         }
-        expected = null;
-        if (finished && !state.playing) return;
-        finished = false;
+        const delta = state.seconds - last.seconds;
         const changed = last.playing !== state.playing ||
-          Math.abs(state.seconds - elapsed(last)) > (state.playing ? 1.15 : 0.15);
+          (explicitSeek && Math.abs(state.seconds - elapsed(last)) > 0.12) ||
+          (state.playing ? delta < -0.4 || state.seconds - elapsed(last) > 1.05 : Math.abs(delta) > 0.15);
         last = {...state, at: now()};
         if (changed) onPlayback(state);
       },
-      finish() {
-        if (signal.aborted || finished) return;
-        finished = true;
-        expected = null;
-        onFinish();
+      finish(seconds, duration, stillEnded) {
+        if (signal.aborted || finished || blocked || endTimer || !started || expected) return;
+        if (isFile) {
+          finished = true;
+          onFinish();
+          return;
+        }
+        // Embedded players can emit transient ended states while switching
+        // content. Require a plausible end, a visible tab and a stable state.
+        if (document.hidden || !Number.isFinite(duration) || duration <= 0 ||
+            Math.abs(duration - Math.max(last.seconds, seconds || 0)) > Math.min(2, duration / 4)) return;
+        endTimer = setTimeout(() => {
+          endTimer = null;
+          if (signal.aborted || document.hidden || blocked || !stillEnded()) return;
+          finished = true;
+          onFinish();
+        }, 500);
       }
     };
     current = {key, abort: () => controller.abort(), apply, snapshot: () => read?.() ?? null};

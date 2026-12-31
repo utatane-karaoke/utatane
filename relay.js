@@ -1,6 +1,6 @@
-import {openChannel} from './broker.js?v=4';
+import {openChannel} from './broker.js?v=5';
 
-// Explicit opt-in, invite-only URL queue. No media or playback ticks.
+// Invite-only URL queue and playback controls. Never relay media bytes.
 // All application content (including names, signatures and public keys)
 // is inside AES-GCM. A new invitation pins a new, tab-local host signing key.
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8',{fatal:true});
@@ -10,7 +10,7 @@ const hash = async a => hex(await crypto.subtle.digest('SHA-256',a));
 const curve = {name:'ECDSA',namedCurve:'P-256'}, signature = {name:'ECDSA',hash:'SHA-256'};
 const pending = new Map();
 const LIMIT = 50*1024;
-const connectionError = '予約の中継サービスに接続できません。ネットワークを確認し、もう一度お試しください。';
+const connectionError = '中継サービスに接続できません。ネットワークを確認し、もう一度お試しください。';
 const noHost = 'ホストから応答がありません。招待リンクと合言葉、ホストの接続を確認してください。';
 async function identity() {
   const pair = await crypto.subtle.generateKey(curve,false,['sign','verify']);
@@ -41,11 +41,50 @@ async function seal(message,keys,aes) {
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,packet);
   return btoa(String.fromCharCode(...iv,...new Uint8Array(encrypted)));
 }
-function allowed(data,fromHost) {
+const uid = value => typeof value==='string' && /^[0-9a-f]{32}$/.test(value);
+const participant = value => typeof value==='string' && /^(host|g[0-9a-f]{32})$/.test(value);
+const timestamp = n => Number.isFinite(n) && n>=0 && n<=Number.MAX_SAFE_INTEGER;
+const fields = (o,keys) => !!o && typeof o==='object' && !Array.isArray(o) &&
+  Object.keys(o).every(k=>keys.includes(k));
+const positionKeys = ['seconds','playing','sentAt','origin','seq'];
+function position(p,from,standalone=false) {
+  return fields(p,standalone?['t','uid',...positionKeys]:positionKeys) &&
+    typeof p.playing==='boolean' && Number.isFinite(p.seconds) && p.seconds>=0 && p.seconds<=604800 &&
+    (p.sentAt===undefined || timestamp(p.sentAt)) &&
+    (p.seq===undefined || (Number.isSafeInteger(p.seq) && p.seq>=0)) &&
+    (p.origin===undefined || (participant(p.origin) && (from==='host' || p.origin===from)));
+}
+
+// Apply the same schema before signing and after signature verification.
+// The application checks song ownership against the host's current queue.
+function allowed(data,from) {
   if (!data || typeof data!=='object' || data.provider==='file') return false;
-  if (!fromHost) return data.t==='command';
-  if (data.t==='reply') return true;
-  return data.t==='state' && Array.isArray(data.queue) && data.queue.every(q=>q?.provider!=='file');
+  const fromHost=from==='host';
+  switch (data.t) {
+    case 'play':
+      return uid(data.uid) && position(data,from,true);
+    case 'sync':
+      return !fromHost && fields(data,['t','uid']) && uid(data.uid);
+    case 'clock':
+      return fields(data,['t','stamp','hostTime']) && timestamp(data.stamp) &&
+        (data.hostTime===undefined || (fromHost && timestamp(data.hostTime)));
+    case 'command':
+      return !fromHost && fields(data,['t','action','uid','title','url','request','delta','provider']) &&
+        Object.entries(data).every(([k,v])=>k==='delta' ? v===-1 || v===1 : typeof v==='string');
+    case 'reply':
+      return fromHost && fields(data,['t','request','error']) &&
+        Object.values(data).every(v=>typeof v==='string');
+    case 'state':
+      return fromHost && fields(data,['t','position','queue','members']) &&
+        (data.position==null || position(data.position,from)) &&
+        (data.members===undefined || (Array.isArray(data.members) && data.members.length<=65 &&
+          data.members.every(m=>Array.isArray(m) && m.length===2 && participant(m[0]) && typeof m[1]==='string'))) &&
+        Array.isArray(data.queue) && data.queue.length<=30 && data.queue.every(song=>
+          fields(song,['uid','title','owner','name','id','url','provider']) && song.provider!=='file' &&
+          Object.values(song).every(v=>typeof v==='string'));
+    default:
+      return false;
+  }
 }
 
 export function openRelay({host,code,password='',token,name,onStatus,onPeer,onMessage,channel=openChannel}) {
@@ -83,7 +122,7 @@ export function openRelay({host,code,password='',token,name,onStatus,onPeer,onMe
       }
       enqueue('ping',null,host?'':'host');
     },25000);
-    notify(onStatus,'online','予約共有モードで接続しました。');
+    notify(onStatus,'online','中継モードで接続しました。');
   }
 
   // Coalesce a welcome, a state update and a command reply in the same turn.
@@ -111,11 +150,9 @@ export function openRelay({host,code,password='',token,name,onStatus,onPeer,onMe
     });
   }
   function send(data,to) {
-    if (!active || closed || !allowed(data,host)) return;
+    if (!active || closed || !allowed(data,id)) return;
     if (host ? (to!=null && !members.has(to)) : (to!=null && to!=='host')) return;
-    const payload=structuredClone(data);
-    if (payload.t==='state' && 'position' in payload) payload.position=null;
-    enqueue('data',payload,host ? to??'' : 'host');
+    enqueue('data',structuredClone(data),host ? to??'' : 'host');
   }
 
   async function deliver(packet) {
@@ -157,7 +194,7 @@ export function openRelay({host,code,password='',token,name,onStatus,onPeer,onMe
           members.delete(from);departed.add(from);
           notify(onPeer,from,member.name,false);
         }
-      } else if(kind==='data' && active && (!host||member) && allowed(value,!host)) {
+      } else if(kind==='data' && active && (!host||member) && allowed(value,from)) {
         notify(onMessage,from,value);
       }
     }

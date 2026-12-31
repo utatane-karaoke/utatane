@@ -1,8 +1,12 @@
-import {openRoom} from './room.js?v=2';
+import {connectRoom} from './connections.js?v=5';
+import {newRelayToken} from './relay.js?v=5';
+import {together} from './together.js?v=5';
+import {checkPlayer} from './check.js?v=5';
+import {badge} from './badge.js?v=5';
 import {createFiles} from './files.js';
-import {createPlayer} from './player.js';
-import {setupPicker} from './picker.js?v=3';
-import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js';
+import {createPlayer} from './player.js?v=5';
+import {setupPicker} from './picker.js?v=5';
+import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js?v=5';
 
 const $ = id => document.getElementById(id);
 const show = (el, value) => { el.hidden = !value; };
@@ -45,13 +49,16 @@ function roomHash(s) {
   return '#room=' + s.code + (s.token ? '&relay=' + s.token : '');
 }
 function relayUI() {
-  const invitedLite = !hosting && !!relayToken();
-  $('code').readOnly = invitedLite;
+  const invitedLink = !hosting && !!relayToken();
+  $('code').readOnly = invitedLink;
   show($('relayLabel'),hosting);
-  show($('relayHint'),hosting ? $('lite').checked : invitedLite);
-  if(invitedLite) $('doorTip').textContent = '予約専用モードの招待を受けています';
+  show($('relayHint'),hosting ? !$('direct').checked : invitedLink);
+  if (hosting) $('doorTip').textContent = $('direct').checked ?
+    '直接接続では手持ちの伴奏ファイルも共有できます' : '作成後に招待リンクをコピーできます';
+  else $('doorTip').textContent = invitedLink ? '招待リンクから参加します' :
+    onlineOnly ? 'タブ間接続を使わず、WebRTCで接続します' : '部屋IDだけで参加すると直接接続になります';
 }
-$('lite').onchange = relayUI;
+$('direct').onchange = relayUI;
 
 function mode(host) {
   if (session) return;
@@ -84,6 +91,7 @@ function leave(reason = '') {
   if (!s) return;
   session = null;
   clearTimeout(s.deadline);
+  clearInterval(s.tick);
   s.room?.close();
   s.player?.destroy();
   s.files?.destroy();
@@ -96,7 +104,7 @@ function leave(reason = '') {
   busy(false);
   if (!reason) history.replaceState(null,'',location.pathname + location.search);
   if (!s.host && !s.token && reason.includes('接続できません')) {
-    reason += ' つながらない場合は、ホストに「予約専用モード」での作成をお願いしてください。';
+    reason += ' つながらない場合は、ホストが共有した招待リンクを開いてください。';
   }
   relayUI();
   say('doorError',reason);
@@ -113,7 +121,9 @@ function connected(s, status, detail) {
     $('pass').value = '';
     document.title = s.code + ' | うたたね';
     history.replaceState(null,'',roomHash(s));
-    picker.setLite(!!s.token);
+    picker.setLinksOnly(!!s.token);
+    s.timeline.clock();
+    s.tick=setInterval(()=>{if (session===s) {s.timeline.tick(); displayTime(s);}},500);
     show($('home'),false); show($('foot'),false);
     show($('room'),true); show($('leave'),true);
     $('roomCode').textContent = s.code;
@@ -126,7 +136,7 @@ function connected(s, status, detail) {
   }
   $('status').className = status;
   $('status').textContent = status === 'local' ? 'タブ間接続' : s.host ? 'ホスト' : '接続済み';
-  say('notice',s.token ? '予約専用モード　招待リンクで参加できます。曲は各自で公式サイトから再生してください。' : status === 'local' ? detail : '');
+  say('notice',status === 'local' ? detail : '');
 }
 
 async function start(event) {
@@ -141,16 +151,15 @@ async function start(event) {
   say('doorError','');
   busy(true);
   const s = session = {name, code, host:hosting, queue:[], members:new Map(), pending:new Map(),
-    active:false, current:null, position:null, loaded:''};
+    active:false, current:null, loaded:''};
   try {
-    let open = openRoom;
-    if (s.host ? $('lite').checked : !!relayToken()) {
-      const {openRelay, newRelayToken} = await import('./relay.js?v=4');
-      s.token = s.host ? await newRelayToken() : relayToken();
-      if (s !== session) return;
-      open = openRelay;
-    }
-    s.room = open({host:s.host,code,password,name,onlineOnly,token:s.token,
+    s.token = s.host ? ($('direct').checked ? '' : await newRelayToken()) : relayToken();
+    if (session!==s) return;
+    s.linksOnly=!!s.token;
+    s.room = connectRoom({host:s.host,code,password,name,onlineOnly,token:s.token,
+      onDirect:state=>{
+        if(session===s) say('notice',state==='online' ? '' : '部屋IDでの直接接続は待機中です。友達には招待リンクを共有してください。');
+      },
       onStatus:(status,detail)=>connected(s,status,detail),
       onPeer:(id,who,joined)=>{
         if (session !== s || !s.host) return;
@@ -169,46 +178,69 @@ async function start(event) {
     s.files = createFiles({host:s.host,send:s.room.send,onUpdate:key=>{
       if(session === s && s.queue[0]?.uid === key) media(s);
     }});
-    s.player = createPlayer($('media'),pos=>{
-      const item = s.queue[0];
-      if (session !== s || !canControl(item,s.id)) return;
-      const msg = {t:'play',uid:item.uid,playing:pos.playing,seconds:pos.seconds};
-      if (s.host) play(s,s.id,msg);
-      else s.room.send(msg);
-    },()=>{
-      if(session === s && s.host && s.queue.length) action({action:'skip',uid:s.queue[0].uid});
-    },msg=>{if(session === s) say('mediaWarning',msg);});
+    const onAction=pos=>{
+      if (session!==s) return;
+      if (pos.playing) say('mediaWarning','');
+      s.timeline.local(pos);
+    };
+    const finish=async()=>{
+      if (session!==s || !s.host || !s.queue.length) return;
+      const previous=s.queue[0];
+      try {
+        await command({action:'skip',uid:previous.uid});
+        if (session===s && previous.provider!=='check' && embedded(s.queue[0])) {
+          s.timeline.local({playing:true,seconds:0});
+          if (s.loaded) s.player.apply({playing:true,seconds:0});
+        }
+      } catch(e) { toast(e.message); }
+    };
+    const warn=(message,isBlock)=>{
+      if(session!==s) return;
+      say('mediaWarning',message);
+      if(isBlock) s.timeline.block();
+    };
+    s.normal=createPlayer($('media'),onAction,finish,warn,()=>{
+      if(session===s) s.timeline.ready();
+    });
+    s.player=s.normal;
+    s.check=()=>checkPlayer($('media'),onAction,finish,s.host);
+    s.timeline=together({
+      id:s.id,send:s.room.send,audience:()=>s.members.size>1,
+      player:{snapshot:()=>s.player.snapshot(),apply:value=>{if(s.loaded) s.player.apply(value);}},
+      update:()=>{if (session===s) displayTime(s);}
+    });
   } catch {
     leave('部屋を開けませんでした。HTTPSまたはlocalhostで開き直してください。');
   }
 }
 
-function position(s) {
-  const p = s.position;
-  if (!p) return null;
-  return {playing:p.playing,seconds:p.seconds + (p.playing ? (performance.now()-p.time)/1000 : 0)};
+function formatTime(seconds) {
+  const sec = Math.max(0,Math.floor(seconds));
+  return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
 }
-
-function play(s,from,msg) {
-  const first = s.queue[0];
-  if (!embedded(first) || msg.uid !== first.uid || !validPosition(msg) ||
-      (s.host && !canControl(first,from))) return;
-  s.position = {playing:msg.playing,seconds:msg.seconds,time:performance.now()};
-  const origin = s.host ? from : msg.origin;
-  if (origin !== s.id && s.loaded) s.player.apply(position(s));
-  if (s.host) s.room.send({t:'play',uid:first.uid,origin,...position(s)});
+function displayTime(s) {
+  if (!s.active || !embedded(s.queue[0])) return;
+  const {local,target,blocked,age} = s.timeline.read();
+  const text = !local ? '読み込み中' : blocked ? '再生を確認' :
+    !target ? '再生待ち' : (!s.host && target.playing && age>12500) ? '更新待ち' :
+    local.playing!==target.playing || Math.abs(local.seconds-target.seconds)>1 ? '位置を調整中' :
+    target.playing ? '再生中' : '一時停止';
+  $('syncStatus').textContent=text;
+  $('syncStatus').className=text==='再生中'?'ok':'';
+  $('sharedTime').textContent=target ? formatTime(target.seconds) : '00:00';
+  $('localTime').textContent=local ? formatTime(local.seconds) : '--:--';
 }
 
 function publish(s) {
   render(s);
-  s.room.send({t:'state',queue:s.queue,members:[...s.members],position:position(s)});
+  s.room.send({t:'state',queue:s.queue,members:[...s.members],position:s.timeline.state()});
 }
 
 function receive(s,from,msg) {
   if (!msg || typeof msg !== 'object' || (s.host && !s.members.has(from))) return;
-  if (s.token && (['file','play','sync'].includes(msg.t) || msg.provider === 'file')) return;
+  if (s.linksOnly && (msg.t==='file' || msg.provider === 'file')) return;
   if (msg.t === 'file') return s.files.receive(from,msg);
-  if (msg.t === 'play') return play(s,from,msg);
+  if (['clock','sync','play'].includes(msg.t)) return s.timeline.receive(from,msg);
   if (s.host) {
     if (msg.t === 'command' && typeof msg.request === 'string' && msg.request.length === 32) {
       let error = '';
@@ -216,19 +248,18 @@ function receive(s,from,msg) {
       catch (e) {error = e.message;}
       if (!error) publish(s);
       s.room.send({t:'reply',request:msg.request,error},from);
-    } else if (msg.t === 'sync' && msg.uid && s.queue[0]?.uid === msg.uid) {
-      const p = position(s) || s.player.snapshot() || {playing:false,seconds:0};
-      s.room.send({t:'play',uid:msg.uid,...p,origin:'host'},from);
     }
   } else if (msg.t === 'state') {
     const state = readState(msg);
     if (!state || !state.members.has(s.id) || (s.token && state.queue.some(item=>item.provider==='file'))) return;
     clearTimeout(s.deadline);
+    s.linksOnly=!!s.token || msg.linksOnly===true;
+    picker.setLinksOnly(s.linksOnly);
     const newTrack = s.current !== (state.queue[0]?.uid ?? null);
     s.queue = state.queue;
     s.members = state.members;
     render(s);
-    if (newTrack && validPosition(msg.position)) play(s,from,{...msg.position,uid:s.current,origin:'host'});
+    if (newTrack && validPosition(msg.position)) s.timeline.receive(from,{...msg.position,t:'play',uid:s.current});
   } else if (msg.t === 'reply') {
     const pending = s.pending.get(msg.request);
     if (!pending) return;
@@ -261,7 +292,7 @@ function action(data) {command(data).catch(e=>toast(e.message));}
 async function reserve({title,url,file}) {
   const s = session, key = uid();
   if (s.queue.length >= 30) throw Error('予約が上限の30曲に達しました。');
-  if (s.token && file) throw Error('この部屋ではファイルを共有できません。');
+  if (s.linksOnly && file) throw Error('この部屋ではファイルを共有できません。');
   const data = {action:'add',uid:key,title,url};
   if (file) {
     if (!s.files.keep(key,file)) throw Error('このファイルを読み込めません。');
@@ -285,15 +316,17 @@ function render(s) {
     s.player.destroy();
     s.loaded = '';
     s.current = key;
-    s.position = null;
+    s.timeline.select(first);
+    s.player = first?.provider==='check'?s.check():s.normal;
     say('mediaWarning','');
   }
   s.files.sync(s.queue);
   $('count').textContent = s.members.size + '人';
   $('names').replaceChildren(...[...s.members].map(([id,who])=>node('li',who+
     (id === 'host' ? '　ホスト' : '')+(id === s.id ? '（あなた）' : ''))));
-  const can = canControl(first,s.id), external = first && (s.token || !embedded(first));
-  $('source').textContent = first ? providers[first.provider] : '選曲待ち';
+  const can = canControl(first,s.id), external = first && !embedded(first);
+  $('source').className = first?'':'tag';
+  $('source').replaceChildren(first ? badge(first.provider) : '選曲待ち');
   $('trackTitle').textContent = first?.title ?? '';
   $('singer').textContent = first ? '予約　'+first.name+(first.owner === s.id ? '（あなた）':'') : '';
   document.querySelector('.stage').classList.toggle('idle',!first);
@@ -301,20 +334,29 @@ function render(s) {
   if (first?.url) $('official').href = first.url;
   else $('official').removeAttribute('href');
   show($('next'),can);
-  show($('sync'),!s.token && embedded(first) && !s.host);
+  show($('sync'),embedded(first));
+  $('syncText').textContent=s.host?'全員に位置を送る':'位置を合わせる';
+  show($('syncPanel'),embedded(first));
+  show($('trySync'),!first && s.host);
+  show($('controls'),!!first);
   $('playerHelp').textContent = !first ? '歌声はDiscordで。ホストはこのタブを開いたままにしてください。' :
     external ? '再生が終わったら、ホストか予約者が「次の曲へ」を押してください。' :
+    first.provider==='check' ? 'ホストが再生を押すと全員の時計が動きます。音は出ません。' :
     (can ? 'プレーヤーの操作を参加者に共有します。' : 'ホストと予約者の操作に合わせて再生します。') +
     (first.provider === 'nico' ? ' ニコニコ動画の同期は試験対応です。' : '') +
     ' 自動で始まらないときは、各自で再生してください。';
   media(s);
+  displayTime(s);
   $('total').textContent = Math.max(0,s.queue.length-1)+'曲待ち';
   $('empty').textContent = first ? '次の予約はまだありません。' : '最初の曲を予約してみましょう。';
   show($('empty'),s.queue.length <= 1);
   const rows = [];
   s.queue.slice(1).forEach((song,index)=>{
     const row = node('li',''), body = node('div',''), buttons = node('div','');
-    body.append(node('strong',song.title),node('small',providers[song.provider]+' ・ '+song.name));
+    const meta=node('div','');
+    meta.className='byline';
+    meta.append(badge(song.provider),node('small',song.name));
+    body.append(node('strong',song.title),meta);
     buttons.className = 'row';
     if (s.host) for (const delta of [-1,1]) {
       buttons.append(control(delta < 0 ? 'up':'down', song.title+(delta < 0 ? 'を上へ':'を下へ'),
@@ -331,14 +373,14 @@ function render(s) {
 
 function media(s) {
   const first = s.queue[0], file = first?.provider === 'file' && s.files.get(first.uid);
-  const playable = !s.token && embedded(first) && (!file || file.url);
+  const playable = embedded(first) && (!file || file.url);
   show($('media'),playable); show($('cover'),!playable);
   show($('retry'),file?.error);
   if (playable) {
     if (s.loaded !== first.uid) {
       s.loaded = first.uid;
       s.player.load(first,file?.url);
-      if (s.position) s.player.apply(position(s));
+      if (s.timeline.state()) s.player.apply(s.timeline.state());
     }
     return;
   }
@@ -364,10 +406,15 @@ $('invite').onclick = async ()=>{
   catch { $('share').value = text; $('copy').showModal(); $('share').select(); }
 };
 $('sync').onclick = ()=>{
-  if(session.position) session.player.apply(position(session));
-  session.room.send({t:'sync',uid:session.current});
-  toast('再生位置をリクエストしました');
+  session.timeline.resync();
+  toast(session.host?'全員に再生位置を送りました':'共有位置に合わせています');
 };
+$('trySync').onclick = ()=>{
+  if (session?.host && !session.current) action({action:'add',provider:'check',title:'同期テスト',uid:uid()});
+};
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden && session?.active) session.timeline.resume();
+});
 $('retry').onclick = ()=>session.files.retry(session.current);
 $('next').onclick = ()=>{
   const current = session.queue[0];
