@@ -65,6 +65,6 @@ python -m http.server 8000 --bind 127.0.0.1
 
 公開前に Node.js 24 で `node --test tests/*.test.mjs` を実行します。自動テストは検索結果や通信を模擬します。動作確認では実際の端末で検索・予約・ページ送りと、もう1台での予約リストへの反映を確認してください。
 
-`main` 更新時に直前のコミットへ保存タグを付けます。公開版はコミットの先頭行を `Release v1.1.0` のようにすると新しいバージョンのタグも付きます。同名の既存タグは移動しません。
+`main` を更新するたびに、その時点の最新版に `archive/` で始まる保存タグを付けます。次の更新後もこのタグから旧版を開けます。公開版はコミットの先頭行を `Release v1.1.0` のようにすると新しいバージョンのタグも付きます。同名の既存タグは移動しません。
 
 同梱ライブラリは [PeerJS 1.5.5](https://peerjs.com/)（[MIT](vendor/LICENSE)）と、[Eclipse Paho JavaScript 1.1.0](https://eclipse.dev/paho/clients/js/)（[EDL](vendor/edl-v10)・[EPL](vendor/epl-v10)）です。動画再生にはYouTube IFrame Player APIとニコニコ動画の埋め込みプレーヤーを使います。
