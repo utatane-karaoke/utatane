@@ -1,0 +1,39 @@
+name: 更新前のうたたねを保存
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  archive:
+    if: ${{ !github.event.created && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 更新直前の main に保存用タグを付ける
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS" =~ ^[0-9a-f]{40}$ && ! "$PREVIOUS" =~ ^0+$ ]]
+
+          # 複数コミットをまとめて反映した場合も、更新前の公開版を保存する。
+          if [[ "$PREVIOUS" == "e6d9b76e086c123bf07f604c2b5add96125e46f4" ]]; then
+            tag=v1.0.0
+          else
+            printf -v tag 'archive/%06d-%s' "$GITHUB_RUN_NUMBER" "${PREVIOUS:0:12}"
+          fi
+
+          # 新規作成だけを行い、再実行時も既存のタグを動かさない。
+          api="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api --silent --method POST "$api/refs" -f ref="refs/tags/$tag" -f sha="$PREVIOUS"; then
+            saved=$(gh api "$api/ref/tags/$tag" --jq '.object.sha')
+            if [[ "$saved" != "$PREVIOUS" ]]; then
+              echo "::error::保存先 $tag が別のコミットを指しています。"
+              exit 1
+            fi
+          fi
+          echo "[$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$tag) に $PREVIOUS を保存しました。" >> "$GITHUB_STEP_SUMMARY"
