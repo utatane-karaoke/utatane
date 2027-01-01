@@ -18,8 +18,8 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #0788
 @media(hover:hover){.mono:hover,.icon:hover,.plain:hover,.switch button[aria-pressed=false]:hover{background:#e5f4ee}.primary:hover:not(:disabled){transform:translate(-1px,-2px);box-shadow:4px 5px var(--ink);background:#78f3d0}}
 .primary:active:not(:disabled){transform:translate(2px,2px);box-shadow:none}
 .top,#room,#home{width:min(1130px,90%);margin-inline:auto}
-.top,.row,.line,.roomBar,.searchTools,.controls,.result,.queue li{display:flex;align-items:center;gap:10px}
-.top,.roomBar,.searchTools,.result{justify-content:space-between}
+.top,.row,.line,.roomBar,.controls,.queue li{display:flex;align-items:center;gap:10px}
+.top,.roomBar{justify-content:space-between}
 .top{padding-top:28px;gap:4px}
 .brand{display:flex;align-items:center;gap:10px;font:900 29px/1.3 var(--bold);letter-spacing:.04em}
 .top .plain{border:var(--edge);font-weight:800;border-radius:100px;background:var(--paper);padding:7px 16px}
@@ -41,9 +41,9 @@ h1 span:after{content:"";z-index:-1;position:absolute;bottom:.04em;height:.24em;
 label{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:800;margin:19px 0 7px}
 small,.hint{font:500 12.5px/1.65 "Yu Gothic",Meiryo,system-ui,sans-serif;color:var(--muted)}
 label small{margin-left:auto}
-input:not([type=checkbox]){background:#fff;width:100%;min-width:0;height:49px;appearance:none;border:1.6px solid #97a9a9;border-radius:11px;padding:0 15px}
+input:not([type=checkbox]):not(.gsc-input){background:#fff;width:100%;min-width:0;height:49px;appearance:none;border:1.6px solid #97a9a9;border-radius:11px;padding:0 15px}
 input::placeholder{color:#748389;font-size:15px;opacity:1}
-input:not([type=checkbox]):focus{outline:3px solid #62e8c55c;outline-offset:0;border-color:#177165}
+input:not([type=checkbox]):not(.gsc-input):focus{outline:3px solid #62e8c55c;outline-offset:0;border-color:#177165}
 .line{gap:9px;position:relative}
 .ident{font:800 19px/1.5 ui-monospace,'Courier New',monospace;letter-spacing:.105em;overflow-wrap:anywhere;text-transform:uppercase}
 #code{padding-right:48px}
@@ -92,13 +92,6 @@ h3{font-size:18px;font-weight:800;line-height:1.5}
 #searchForm .primary{min-height:46px;padding-inline:20px}
 .check{font-size:13px;margin:8px 0 0;gap:6px;cursor:pointer}
 .check input{width:17px;height:17px;margin:0;accent-color:#147865}
-.searchTools .text{margin-top:8px}
-#choices{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
-#choices a,.result button{font-size:13px;min-height:35px;gap:3px;padding:6px 9px;border-width:1.5px;border-radius:9px}
-#results{max-height:300px;overflow:auto;font-size:14px}
-#results:not(:empty){padding-block:12px 4px;margin-top:12px;border-block:1px solid var(--line)}
-.result{margin-bottom:9px;line-height:1.4}
-.result small,.queue li small{display:block;margin-top:3px}
 #listItems,#names{list-style:none;margin:0;padding:0}
 .queue li,#names li{border-top:1px solid #dce4de;padding:13px 0}
 .queue li:first-child,#names li:first-child{margin-top:14px}
@@ -138,7 +131,7 @@ dialog .x{position:absolute;right:14px;top:14px}
  #doorForm label{margin:12px 0 4px;font-size:14px}
  #doorTip{margin-top:12px}
  .door .switch button{min-height:38px}
- .door input:not([type=checkbox]){height:44px}
+ .door input:not([type=checkbox]):not(.gsc-input){height:44px}
  #enter{height:49px;margin-top:19px;font-size:16px}
  .layout{display:flex;flex-direction:column;gap:18px;margin-top:17px}
  .stage,.right{width:100%}
@@ -193,41 +186,16 @@ dialog .x{position:absolute;right:14px;top:14px}
 #doorForm #enter{margin-top:18px}
 @media(max-width:380px){#doorForm #relayLabel small{font-size:10px}#doorForm #relayLabel{gap:4px;font-size:12px}}
 
-/* Service labels, catalog search and playback alignment */
+/* Service labels and playback alignment */
 .service{display:inline-flex;gap:5px;align-items:center;vertical-align:middle;font-size:12px;font-weight:800;line-height:1.4;padding:4px 8px;border-radius:7px;background:#e9f3ee;white-space:nowrap;letter-spacing:0;color:var(--ink)}
 .service.youtube{background:#ffebe8;color:#8f1f19}
 .service.nico{background:#e9edf2;color:#202a35}
 .service svg,.service.youtube svg{flex:none;width:19px;height:16px;stroke:none;fill:none}
 .service.nico svg{width:18px;height:16px}
-#providers{display:flex;align-items:center;gap:6px;margin:15px 0 4px}
-#providers button{font-size:13px;padding:5px 8px;flex:1 1 auto;min-height:38px;color:#31484f;border:1.5px solid var(--line);border-radius:10px}
-#providers .service{padding:0;background:transparent;font-size:13px;color:inherit}
-#providers button[aria-pressed=true]{background:#d5faea;border-color:#117b65;box-shadow:inset 0 0 0 .5px #117b65;color:#0d4f46}
-#providers [data-site=youtube][aria-pressed=true]{background:#ffebe8;border-color:#aa382f;color:#8f1f19;box-shadow:inset 0 0 0 .5px #aa382f}
-#providers [data-site=nico][aria-pressed=true]{background:#e9edf2;border-color:#304557;color:#102f39;box-shadow:inset 0 0 0 .5px #304557}
-#results{max-height:min(52vh,430px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#a8bdb5 transparent}
-#results:not(:empty){padding:0 3px 8px 0}
-.resultsHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:var(--paper);position:sticky;top:0;padding:10px 0;font-size:13px}
-.resultsHeader .hint{margin:0}
-#results h3{font-size:14px;margin-top:4px}
-.result{padding:12px 0 11px;border-top:1px dashed #cbd6cf;margin:0}
-.resultBody{min-width:0;flex:1 1 auto}
-.resultTitle{font-size:15px;text-decoration:none;display:inline-block;margin-top:5px;line-height:1.5}
-.resultTitle:hover{text-decoration:underline}
-.result .mono{border:1.5px solid var(--ink);box-shadow:1.5px 2px var(--ink);background:#86efd3;min-height:40px;min-width:65px;font-size:14px}
-.result .mono:hover{background:#d8faf1}
-.byline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px}
-.byline .credit{color:var(--muted);font-size:11px;font-weight:500}
-.byline .backing{font-weight:bold;color:#0c685b}
-.creditNote{font-size:11px;display:block;padding:9px 0}
-#listItems .byline{margin-top:5px}
+#listItems .byline{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:5px}
 #listItems .byline small{margin:0}
-#moreSites,.lookupError{margin-top:12px;font-size:13px;color:var(--muted)}
-summary{cursor:pointer;font-weight:700;line-height:1.7}
-.lookupError summary{color:#9c3f32}
 #linkSite:not(:empty){margin-top:12px}
 #linkSite:not(:empty)+#linkInfo{margin-top:5px}
-select{width:100%;min-height:45px;cursor:pointer;font:inherit;color:var(--ink);background:white;border:1.5px solid #97a9a9;padding:7px 12px;border-radius:10px}
 .syncPanel{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;border-block:1px solid #dfdfd9;margin-top:14px;padding-block:11px;color:var(--muted);font-size:12px}
 .syncPanel b{font:700 15px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--ink);margin-left:4px;letter-spacing:.01em}
 #syncStatus{font-weight:700;color:var(--ink);margin-right:auto}
@@ -243,15 +211,10 @@ select{width:100%;min-height:45px;cursor:pointer;font:inherit;color:var(--ink);b
 #doorForm #relayLabel{margin-top:15px}
 #media:has(iframe){border-radius:0}
 @media(max-width:950px){
-  #providers button{padding:5px 6px}
-  #providers .service,#providers button{font-size:12px}
-  #providers .service{gap:3px}
-  #providers .service svg{width:15px}
   .syncPanel{gap:7px}
   .syncPanel b{font-size:13px;margin-left:1px}
 }
 @media(max-width:445px){
-  #providers button{padding:6px 4px}
   #room .controls{gap:5px 10px}
   #room .controls .mono,#room .controls .primary{font-size:12px}
   #room .controls .plain{padding-inline:0;font-size:12px}
@@ -259,8 +222,38 @@ select{width:100%;min-height:45px;cursor:pointer;font:inherit;color:var(--ink);b
   #syncStatus{width:100%}
 }
 @media(max-width:355px){
-  #providers button{padding:6px 2px}
-  #providers .service{font-size:11px}
-  #providers .service svg{width:13px}
-  .result .mono{min-width:51px}
+}
+
+/* 入力候補と予約操作。Google の広告、通常結果、ページ移動は標準表示を使う。 */
+.picker,.layout .card,#searchForm{min-width:0}
+.searchHead,#styles,#suggestions,.searchStatus,#searchBackup{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.searchHead{margin-bottom:10px;justify-content:space-between}
+#styles{margin-top:13px}
+#styles button,#suggestions button{border:1.5px solid var(--line);border-radius:100px;font-size:13px;min-height:36px;padding:6px 12px}
+#styles button[aria-pressed=true]{color:#114a42;background:#cbfaeb;border-color:#13745d;box-shadow:inset 0 0 0 .5px #13745d}
+#suggestions{padding-top:10px}
+#suggestions button{background:#fff2bd;color:var(--ink);border-color:#d5ae44;text-align:left;max-width:100%;overflow-wrap:anywhere}
+#suggestions small{font-weight:700}
+.searchStatus{justify-content:space-between;font-size:13px}
+#searchMessage:empty{display:none}
+#searchMessage{flex:1 1 9rem;line-height:1.6}
+.searchStatus:has(#searchMessage:not(:empty)){margin-top:15px}
+#searchBackup{margin-top:6px;gap:16px}
+#youtubeLink{display:inline-flex;align-items:center;gap:4px;color:#215957;font-size:13px;text-underline-offset:3px;min-height:34px}
+#searchBackup .text,#clearSearch{min-height:34px}
+#resultArea{margin-top:9px;border-top:1px solid var(--line);max-height:min(65svh,680px);overflow:auto;scrollbar-width:thin}
+#googleResults button.resultReserve{display:flex;align-items:center;justify-content:center;margin:8px 0 4px auto;min-height:40px;min-width:76px;background:var(--mint);color:var(--ink);font:800 14px/1.4 var(--bold);padding:6px 14px;border:var(--edge);border-radius:11px;box-shadow:2px 2px var(--ink)}
+#googleResults button.resultReserve:disabled{box-shadow:none;opacity:1;background:#e5f0e8;color:#375e57;border-color:#6d948b}
+#googleResults button.resultReserve:focus-visible{outline:3px solid #078881;outline-offset:2px}
+@media(hover:hover){
+ #styles button[aria-pressed=false]:hover,#suggestions button:hover{background:#f7edcb;border-color:#b69642}
+ #googleResults button.resultReserve:hover:not(:disabled){background:#87f5d9}
+}
+@media(max-width:450px){
+ #searchForm .primary{padding-inline:13px}
+ #styles button,#suggestions button{font-size:12.5px;padding:6px 10px;min-height:38px}
+ #styles{gap:6px}
+ .searchHead small{font-size:12px}
+ #query{padding-inline:10px}
+ #query::placeholder{font-size:14px}
 }

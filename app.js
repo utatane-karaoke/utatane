@@ -4,8 +4,8 @@ import {together} from './together.js?v=7';
 import {checkPlayer} from './check.js?v=5';
 import {badge} from './badge.js?v=5';
 import {createFiles} from './files.js';
-import {createPlayer} from './player.js?v=7';
-import {setupPicker} from './picker.js?v=5';
+import {createPlayer} from './player.js?v=110';
+import {setupPicker} from './picker.js?v=110';
 import {providers, embedded, canControl, clean, validPosition, change, readState} from './queue.js?v=5';
 
 const $ = id => document.getElementById(id);

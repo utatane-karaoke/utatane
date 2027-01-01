@@ -164,6 +164,10 @@ async function youtube(ctx) {
     onError({data}) {
       buffering(false);
       seek = deferred = null;
+      if (data === 101 || data === 150) {
+        ctx.block('この動画は埋め込み再生が許可されていません。別の動画を予約し、ホストか予約者が「次の曲へ」を押してください。');
+        return;
+      }
       ctx.block(data === 153 ? 'YouTube が掲載元を確認できません。HTTPS の公開ページから開き直してください。' : UNAVAILABLE);
     }
   }});

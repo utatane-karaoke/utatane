@@ -37,3 +37,21 @@ jobs:
             fi
           fi
           echo "[$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$tag) に $PREVIOUS を保存しました。" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 公開版にバージョンタグを付ける
+        if: startsWith(github.event.head_commit.message, 'Release v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          first_line="${MESSAGE%%$'\n'*}"
+          [[ "$first_line" =~ ^Release\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || exit 0
+          tag="${BASH_REMATCH[1]}"
+          api="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api --silent --method POST "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
+            saved=$(gh api "$api/ref/tags/$tag" --jq '.object.sha')
+            [[ "$saved" == "$GITHUB_SHA" ]] || { echo "::error::同名の別バージョンがあります。"; exit 1; }
+          fi
+          echo "[$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$tag) を公開しました。" >> "$GITHUB_STEP_SUMMARY"
